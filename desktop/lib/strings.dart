@@ -3,6 +3,10 @@ abstract final class S {
   // App
   static const appName = 'صالون';
 
+  // Booking windows
+  static const windowFrom = 'من';
+  static const windowTo = 'إلى';
+
   // Receipt
   static const rcNumber = 'إيصال رقم';
   static const rcReplaces = 'بدل إيصال';

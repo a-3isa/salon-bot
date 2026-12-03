@@ -1,3 +1,5 @@
+import '../strings.dart';
+
 /// A booking window. [startMinute] counts from midnight of the work day, so
 /// 1 AM after midnight is 1500.
 class BookingWindow {
@@ -34,7 +36,7 @@ String _hour12(int minute) {
 
 /// Arabic label such as `من 3 إلى 5`.
 String windowLabel(BookingWindow w) =>
-    'من ${_hour12(w.startMinute)} إلى ${_hour12(w.endMinute)}';
+    '${S.windowFrom} ${_hour12(w.startMinute)} ${S.windowTo} ${_hour12(w.endMinute)}';
 
 /// Index of the window that holds the local time, or null when none does.
 /// Works from hour and minute, never from a duration, so clock changes
