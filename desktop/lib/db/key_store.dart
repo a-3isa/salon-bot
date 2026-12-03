@@ -1,0 +1,193 @@
+import 'dart:ffi';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+import 'package:win32/win32.dart';
+
+/// Size of a database key in bytes.
+const int dbKeyLength = 32;
+
+// CRYPTPROTECT_UI_FORBIDDEN: never show a window.
+const int _uiForbidden = 0x1;
+
+/// A key file exists but cannot be unlocked or has the wrong size. It is
+/// never overwritten: the database it protects would be lost for good.
+class KeyUnreadable implements Exception {
+  KeyUnreadable(this.name, this.reason);
+  final String name;
+  final String reason;
+  @override
+  String toString() => 'KeyUnreadable($name): $reason';
+}
+
+/// No key exists and the caller said it must not create one.
+class KeyMissing implements Exception {
+  KeyMissing(this.name);
+  final String name;
+  @override
+  String toString() => 'KeyMissing($name)';
+}
+
+abstract class KeyStore {
+  /// Returns the key called [name]. With [mayCreate] false and no key saved,
+  /// throws [KeyMissing]. A key that exists but is damaged throws
+  /// [KeyUnreadable] and is left as it is.
+  Future<Uint8List> readOrCreate(String name, {bool mayCreate = true});
+
+  /// Saves [key] (exactly 32 bytes) under [name], replacing any older one.
+  Future<void> write(String name, Uint8List key);
+}
+
+Uint8List _newKey() {
+  final r = Random.secure();
+  return Uint8List.fromList(List.generate(dbKeyLength, (_) => r.nextInt(256)));
+}
+
+void _checkKey(Uint8List key) {
+  if (key.length != dbKeyLength) {
+    throw ArgumentError.value(key.length, 'key.length', 'must be $dbKeyLength');
+  }
+}
+
+void _checkName(String name) {
+  if (name.isEmpty ||
+      !RegExp(r'^[A-Za-z0-9_.-]+$').hasMatch(name) ||
+      name.startsWith('.')) {
+    throw ArgumentError.value(name, 'name', 'must be a plain file name');
+  }
+}
+
+/// Keeps keys in memory. Tests only.
+class MemoryKeyStore implements KeyStore {
+  final Map<String, Uint8List> _keys = {};
+
+  @override
+  Future<Uint8List> readOrCreate(String name, {bool mayCreate = true}) async {
+    final have = _keys[name];
+    if (have != null) return Uint8List.fromList(have);
+    if (!mayCreate) throw KeyMissing(name);
+    final k = _newKey();
+    _keys[name] = k;
+    return Uint8List.fromList(k);
+  }
+
+  @override
+  Future<void> write(String name, Uint8List key) async {
+    _checkKey(key);
+    _keys[name] = Uint8List.fromList(key);
+  }
+}
+
+/// Keeps keys in files of [folder], locked with Windows DPAPI (the key can be
+/// opened only by the same Windows user on the same PC).
+class DpapiKeyStore implements KeyStore {
+  DpapiKeyStore(this.folder);
+
+  final Directory folder;
+
+  File _file(String name) {
+    _checkName(name);
+    return File('${folder.path}${Platform.pathSeparator}$name.key');
+  }
+
+  @override
+  Future<Uint8List> readOrCreate(String name, {bool mayCreate = true}) async {
+    final f = _file(name);
+    if (f.existsSync()) {
+      final Uint8List sealed;
+      try {
+        sealed = f.readAsBytesSync();
+      } on FileSystemException catch (e) {
+        throw KeyUnreadable(name, 'cannot read the file: ${e.message}');
+      }
+      final Uint8List key;
+      try {
+        key = unprotect(sealed);
+      } on KeyUnreadable catch (e) {
+        throw KeyUnreadable(name, e.reason);
+      }
+      if (key.length != dbKeyLength) {
+        throw KeyUnreadable(name, 'key has ${key.length} bytes');
+      }
+      return key;
+    }
+    if (!mayCreate) throw KeyMissing(name);
+    final key = _newKey();
+    await write(name, key);
+    return key;
+  }
+
+  @override
+  Future<void> write(String name, Uint8List key) async {
+    _checkKey(key);
+    final f = _file(name);
+    folder.createSync(recursive: true);
+    final tmp = File('${f.path}.tmp');
+    final raf = tmp.openSync(mode: FileMode.write);
+    try {
+      raf.writeFromSync(protect(key));
+      raf.flushSync();
+    } finally {
+      raf.closeSync();
+    }
+    tmp.renameSync(f.path);
+  }
+
+  /// Locks [data] for the current Windows user.
+  static Uint8List protect(Uint8List data) {
+    return using((arena) {
+      final input = arena<CRYPT_INTEGER_BLOB>();
+      final buf = arena<Uint8>(data.isEmpty ? 1 : data.length);
+      buf.asTypedList(data.length).setAll(0, data);
+      input.ref
+        ..cbData = data.length
+        ..pbData = buf;
+      final output = arena<CRYPT_INTEGER_BLOB>();
+      final r = CryptProtectData(input, null, null, null, _uiForbidden, output);
+      if (!r.value) {
+        throw StateError('CryptProtectData failed (${r.error})');
+      }
+      try {
+        return Uint8List.fromList(
+          output.ref.pbData.asTypedList(output.ref.cbData),
+        );
+      } finally {
+        HLOCAL(output.ref.pbData).close();
+      }
+    });
+  }
+
+  /// Opens data locked by [protect]. Throws [KeyUnreadable] when it cannot be.
+  static Uint8List unprotect(Uint8List sealed) {
+    if (sealed.isEmpty) throw KeyUnreadable('', 'the file is empty');
+    return using((arena) {
+      final input = arena<CRYPT_INTEGER_BLOB>();
+      final buf = arena<Uint8>(sealed.length);
+      buf.asTypedList(sealed.length).setAll(0, sealed);
+      input.ref
+        ..cbData = sealed.length
+        ..pbData = buf;
+      final output = arena<CRYPT_INTEGER_BLOB>();
+      final r = CryptUnprotectData(
+        input,
+        null,
+        null,
+        null,
+        _uiForbidden,
+        output,
+      );
+      if (!r.value) {
+        throw KeyUnreadable('', 'Windows could not unlock it (${r.error})');
+      }
+      try {
+        return Uint8List.fromList(
+          output.ref.pbData.asTypedList(output.ref.cbData),
+        );
+      } finally {
+        HLOCAL(output.ref.pbData).close();
+      }
+    });
+  }
+}

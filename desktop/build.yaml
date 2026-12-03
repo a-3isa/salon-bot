@@ -1,0 +1,7 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          # Column and table names in SQL are the Dart names, as in the brief.
+          case_from_dart_to_sql: preserve
