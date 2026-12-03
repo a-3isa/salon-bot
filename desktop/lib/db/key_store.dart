@@ -83,9 +83,13 @@ class MemoryKeyStore implements KeyStore {
 /// Keeps keys in files of [folder], locked with Windows DPAPI (the key can be
 /// opened only by the same Windows user on the same PC).
 class DpapiKeyStore implements KeyStore {
-  DpapiKeyStore(this.folder);
+  /// [afterMissingCheck] is for tests: it runs after "no key file" was seen
+  /// and before this store creates one, so a test can play a second app
+  /// window that creates the key at that moment.
+  DpapiKeyStore(this.folder, {this.afterMissingCheck});
 
   final Directory folder;
+  final void Function()? afterMissingCheck;
 
   File _file(String name) {
     _checkName(name);
@@ -95,27 +99,41 @@ class DpapiKeyStore implements KeyStore {
   @override
   Future<Uint8List> readOrCreate(String name, {bool mayCreate = true}) async {
     final f = _file(name);
-    if (f.existsSync()) {
-      final Uint8List sealed;
-      try {
-        sealed = f.readAsBytesSync();
-      } on FileSystemException catch (e) {
-        throw KeyUnreadable(name, 'cannot read the file: ${e.message}');
-      }
-      final Uint8List key;
-      try {
-        key = unprotect(sealed);
-      } on KeyUnreadable catch (e) {
-        throw KeyUnreadable(name, e.reason);
-      }
-      if (key.length != dbKeyLength) {
-        throw KeyUnreadable(name, 'key has ${key.length} bytes');
-      }
-      return key;
+    // A few rounds: another app window may create the key between our
+    // look and our create. The create step never replaces a file.
+    for (var round = 0; round < 5; round++) {
+      final sealed = _readIfThere(f, name);
+      if (sealed != null) return _open(name, sealed);
+      if (!mayCreate) throw KeyMissing(name);
+      afterMissingCheck?.call();
+      final key = _newKey();
+      if (_publishNew(f, protect(key))) return key;
     }
-    if (!mayCreate) throw KeyMissing(name);
-    final key = _newKey();
-    await write(name, key);
+    throw KeyUnreadable(name, 'could not create or read the key file');
+  }
+
+  /// The file bytes, or null when there is no such file. Any other failure
+  /// (no access, folder unreadable) is reported, never taken for "missing".
+  Uint8List? _readIfThere(File f, String name) {
+    try {
+      return f.readAsBytesSync();
+    } on PathNotFoundException {
+      return null;
+    } on FileSystemException catch (e) {
+      throw KeyUnreadable(name, 'cannot read the file: ${e.message}');
+    }
+  }
+
+  Uint8List _open(String name, Uint8List sealed) {
+    final Uint8List key;
+    try {
+      key = unprotect(sealed);
+    } on KeyUnreadable catch (e) {
+      throw KeyUnreadable(name, e.reason);
+    }
+    if (key.length != dbKeyLength) {
+      throw KeyUnreadable(name, 'key has ${key.length} bytes');
+    }
     return key;
   }
 
@@ -124,15 +142,73 @@ class DpapiKeyStore implements KeyStore {
     _checkKey(key);
     final f = _file(name);
     folder.createSync(recursive: true);
-    final tmp = File('${f.path}.tmp');
-    final raf = tmp.openSync(mode: FileMode.write);
+    // Keep what is there (even if unreadable) before replacing it.
+    final old = _readIfThere(f, name);
+    if (old != null) {
+      final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(
+        RegExp(r'[^0-9TZ]'),
+        '',
+      );
+      var copy = File('${f.path}.bak-$stamp');
+      for (var i = 1; copy.existsSync(); i++) {
+        copy = File('${f.path}.bak-$stamp-$i');
+      }
+      copy.writeAsBytesSync(old, flush: true);
+    }
+    final tmp = _writeTemp(f, protect(key));
+    _move(tmp, f, replace: true);
+  }
+
+  /// Writes the sealed key to a uniquely named temp file next to [f].
+  File _writeTemp(File f, Uint8List sealed) {
+    folder.createSync(recursive: true);
+    final r = Random.secure();
+    final tag = List.generate(
+      6,
+      (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    final tmp = File('${f.path}.$tag.tmp');
+    final raf = tmp.openSync(mode: FileMode.writeOnly);
     try {
-      raf.writeFromSync(protect(key));
+      raf.writeFromSync(sealed);
       raf.flushSync();
     } finally {
       raf.closeSync();
     }
-    tmp.renameSync(f.path);
+    return tmp;
+  }
+
+  /// Puts the key in place only when there is no file yet. Returns false
+  /// when somebody else was first (nothing is replaced).
+  bool _publishNew(File f, Uint8List sealed) {
+    final tmp = _writeTemp(f, sealed);
+    try {
+      return _move(tmp, f, replace: false);
+    } finally {
+      if (tmp.existsSync()) tmp.deleteSync();
+    }
+  }
+
+  /// MoveFileEx: atomic, and without [replace] it fails when the target
+  /// exists (Dart's rename would silently replace it).
+  bool _move(File from, File to, {required bool replace}) {
+    return using((arena) {
+      final a = from.path.toNativeUtf16(allocator: arena);
+      final b = to.path.toNativeUtf16(allocator: arena);
+      final flags = replace
+          ? MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING
+          : MOVEFILE_WRITE_THROUGH;
+      final r = MoveFileEx(PCWSTR(a), PCWSTR(b), flags);
+      if (r.value) return true;
+      if (!replace &&
+          (r.error == ERROR_ALREADY_EXISTS || r.error == ERROR_FILE_EXISTS)) {
+        return false;
+      }
+      throw FileSystemException(
+        'cannot move the key file (${r.error})',
+        to.path,
+      );
+    });
   }
 
   /// Locks [data] for the current Windows user.

@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -45,6 +47,14 @@ class WrongTenant implements Exception {
 const String tenantSettingKey = 'tenantId';
 
 const int _busyTimeoutMs = 5000;
+
+/// The schema number this app writes and knows. Files with a higher one are
+/// refused ([NewerSchema]).
+const int appSchemaVersion = 1;
+
+/// The one cipher this app writes. Pinned so a library default change can
+/// never make a new file unreadable by an old one.
+const String _cipherName = 'chacha20';
 
 @DriftDatabase(
   tables: [
@@ -96,15 +106,19 @@ class AppDb extends _$AppDb {
     _claim(tenantId);
     AppDb? db;
     try {
-      _preflight(file, key, tenantId);
-      final hex = _keyPragma(key);
+      final path = file.path;
+      final keyCopy = Uint8List.fromList(key);
+      final existed = file.existsSync() && file.lengthSync() > 0;
+      // Off the UI thread: it may wait for a locked file.
+      await Isolate.run(() => _preflight(path, keyCopy, tenantId));
+      await debugAfterPreflight?.call();
       db = AppDb._(
         tenantId,
         NativeDatabase.createInBackground(
           file,
           setup: (c) {
             // The key must be the first statement on the connection.
-            c.execute(hex);
+            applyKey(c, keyCopy);
             _applyPragmas(c, wal: true);
           },
         ),
@@ -112,15 +126,63 @@ class AppDb extends _$AppDb {
       );
       // Forces the migration, so every failure shows up here.
       await db.customSelect('SELECT 1').get();
+      if (!existed) {
+        // Move the first pages out of the log, then look at the real file.
+        await db.customSelect('PRAGMA wal_checkpoint(TRUNCATE)').get();
+        if (!_headerIsEncrypted(file)) throw EncryptionUnavailable();
+      }
       return db;
-    } catch (_) {
+    } catch (e) {
       if (db != null) {
         await db.close();
       } else {
         _release();
       }
+      // Drift sends what the migration throws as text; give back our types.
+      if (e.runtimeType.toString() == 'DriftRemoteException') {
+        final text = e.toString();
+        if (text.startsWith('WrongTenant(')) {
+          final found = RegExp(r'found: (.*)\)$').firstMatch(text)?.group(1);
+          throw WrongTenant(
+            expected: tenantId,
+            found: found == null || found == 'null' ? null : found,
+          );
+        }
+        if (text.startsWith('EncryptionUnavailable')) {
+          throw EncryptionUnavailable();
+        }
+      }
       rethrow;
     }
+  }
+
+  /// Called with the step name during first setup. Tests use it to stop
+  /// the setup half way, as a power cut would.
+  static void Function(String step)? debugCreateStep;
+
+  /// Awaited between the check and the real open. Tests use it to change
+  /// the file in that gap.
+  static Future<void> Function()? debugAfterPreflight;
+
+  static bool _headerIsEncrypted(File file) {
+    final r = file.openSync();
+    try {
+      final head = r.readSync(16);
+      return head.length == 16 &&
+          !isPlainSqliteHeader(Uint8List.fromList(head));
+    } finally {
+      r.closeSync();
+    }
+  }
+
+  /// True when [head] starts like an unencrypted SQLite file.
+  static bool isPlainSqliteHeader(Uint8List head) {
+    const magic = 'SQLite format 3';
+    if (head.length < 16) return false;
+    for (var i = 0; i < magic.length; i++) {
+      if (head[i] != magic.codeUnitAt(i)) return false;
+    }
+    return head[15] == 0;
   }
 
   final String tenantId;
@@ -128,7 +190,7 @@ class AppDb extends _$AppDb {
   bool _released = false;
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => appSchemaVersion;
 
   // One salon per process.
   static String? _tenant;
@@ -177,85 +239,117 @@ class AppDb extends _$AppDb {
     }
   }
 
-  /// A raw key (no password stretching): 64 hex digits.
-  static String _keyPragma(Uint8List key) {
+  /// Pins the cipher, then sets the raw key (no password stretching). These
+  /// are the first statements on a connection. An error never carries the
+  /// statement, because SQLite puts the statement text, with the key, in it.
+  static void applyKey(raw.Database c, Uint8List key) {
+    _checkKeyLength(key);
     final hex = key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return 'PRAGMA key = "x\'$hex\'"';
+    try {
+      c.execute("PRAGMA cipher = '$_cipherName'");
+      c.execute('PRAGMA key = "x\'$hex\'"');
+    } on raw.SqliteException catch (e) {
+      throw StateError(
+        'could not set the encryption key (SQLite ${e.resultCode})',
+      );
+    }
   }
 
   static void _applyPragmas(raw.Database c, {required bool wal}) {
     c.execute('PRAGMA busy_timeout = $_busyTimeoutMs');
+    // Without this, INSERT OR REPLACE deletes rows without the delete
+    // trigger noticing.
+    c.execute('PRAGMA recursive_triggers = ON');
     if (wal) c.execute('PRAGMA journal_mode = WAL');
     c.execute('PRAGMA synchronous = FULL');
     c.execute('PRAGMA foreign_keys = ON');
   }
 
   /// `PRAGMA cipher` answers only in the encrypting SQLite build. An empty
-  /// answer means the key above did nothing.
-  // Public so a test can show the failure.
+  /// answer means the key did nothing. Public so a test can show the failure.
   static void requireCipher(Iterable<Object?> pragmaCipherRows) {
     if (pragmaCipherRows.isEmpty) throw EncryptionUnavailable();
+    final first = pragmaCipherRows.first;
+    final Object? name = switch (first) {
+      QueryRow() => first.data.values.first,
+      Map() => first.values.first,
+      _ => first,
+    };
+    if (name != _cipherName) throw EncryptionUnavailable();
   }
 
-  /// For a file that does not exist yet: makes a throwaway encrypted file and
-  /// checks that its first bytes are not a plain SQLite header.
-  static void _proveEncryption(Uint8List key) {
+  /// For a file that does not exist yet: makes a throwaway encrypted file
+  /// with a random key and checks that its first bytes are not a plain
+  /// SQLite header. The probe is always deleted.
+  static void _proveEncryption() {
+    final r = Random.secure();
+    final probeKey = Uint8List.fromList(
+      List.generate(dbKeyLength, (_) => r.nextInt(256)),
+    );
     final dir = Directory.systemTemp.createTempSync('salon_cipher_check');
     try {
       final probe = File('${dir.path}${Platform.pathSeparator}probe.db');
       final c = raw.sqlite3.open(probe.path);
       try {
-        c.execute(_keyPragma(key));
+        applyKey(c, probeKey);
         requireCipher(c.select('PRAGMA cipher'));
         c.execute('CREATE TABLE probe (v TEXT)');
         c.execute("INSERT INTO probe VALUES ('SQLite format 3')");
       } finally {
         c.close();
       }
-      final head = probe.readAsBytesSync();
-      if (head.length < 16 ||
-          String.fromCharCodes(head.take(15)) == 'SQLite format 3') {
-        throw EncryptionUnavailable();
-      }
+      if (!_headerIsEncrypted(probe)) throw EncryptionUnavailable();
     } finally {
       try {
         dir.deleteSync(recursive: true);
       } on FileSystemException {
-        // A leftover probe holds no data; the system cleans the temp folder.
+        // A leftover probe holds no customer data.
       }
     }
   }
 
-  /// Looks at the file with a throwaway connection, so nothing is written
-  /// when the key, the schema or the tenant is wrong.
-  static void _preflight(File file, Uint8List key, String tenantId) {
-    final exists = file.existsSync() && file.lengthSync() > 0;
-    if (!exists) {
-      _proveEncryption(key);
+  /// Looks at the file with a throwaway read-only connection (it cannot
+  /// merge a left-over -wal into the file), so nothing is changed when the
+  /// key, the schema or the tenant is wrong. Runs on its own isolate.
+  static void _preflight(String path, Uint8List key, String tenantId) {
+    final file = File(path);
+    if (!(file.existsSync() && file.lengthSync() > 0)) {
+      _proveEncryption();
       return;
     }
-    final c = raw.sqlite3.open(file.path, mode: raw.OpenMode.readWrite);
+    final c = raw.sqlite3.open(path, mode: raw.OpenMode.readOnly);
     try {
-      c.execute(_keyPragma(key));
+      applyKey(c, key);
+      c.execute('PRAGMA busy_timeout = $_busyTimeoutMs');
       requireCipher(c.select('PRAGMA cipher'));
       try {
         c.select('SELECT count(*) FROM sqlite_master');
-      } on raw.SqliteException {
-        throw WrongKey();
+      } on raw.SqliteException catch (e) {
+        // 26 is SQLITE_NOTADB: what a wrong key looks like. Anything else
+        // (locked, unreadable disk) is not a key problem.
+        if (e.resultCode == 26) throw WrongKey();
+        rethrow;
       }
       final version =
           c.select('PRAGMA user_version').single.values.first as int;
-      if (version > 1) throw NewerSchema(version, 1);
-      if (version == 0) return; // Made but never set up: a new database.
-      String? found;
-      try {
-        final rows = c.select('SELECT value FROM settings WHERE key = ?', [
-          tenantSettingKey,
-        ]);
-        if (rows.isNotEmpty) found = rows.first['value'] as String?;
-      } on raw.SqliteException {
-        found = null;
+      if (version > appSchemaVersion) {
+        throw NewerSchema(version, appSchemaVersion);
       }
+      if (version == 0) {
+        // A first setup that never finished. Still refuse another salon's.
+        final hasSettings = c
+            .select(
+              "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+              "AND name = 'settings'",
+            )
+            .isNotEmpty;
+        if (!hasSettings) return;
+      }
+      final rows = c.select('SELECT value FROM settings WHERE key = ?', [
+        tenantSettingKey,
+      ]);
+      final found = rows.isEmpty ? null : rows.first['value'] as String?;
+      if (found == null && version == 0) return;
       if (found != tenantId) {
         throw WrongTenant(expected: tenantId, found: found);
       }
@@ -267,18 +361,25 @@ class AppDb extends _$AppDb {
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
-      await m.createAll();
-      for (final t in allTables) {
-        await _createTriggers(t.actualTableName);
-      }
-      await into(settings).insert(
-        SettingsCompanion.insert(key: tenantSettingKey, value: tenantId),
-      );
+      // All or nothing, and every step can be repeated, so a power cut
+      // here never leaves a file that cannot be opened.
+      await transaction(() async {
+        await m.createAll();
+        debugCreateStep?.call('tables');
+        for (final t in allTables) {
+          await _createTriggers(t.actualTableName);
+        }
+        debugCreateStep?.call('triggers');
+        await into(settings).insert(
+          SettingsCompanion.insert(key: tenantSettingKey, value: tenantId),
+          mode: InsertMode.insertOrIgnore,
+        );
+        debugCreateStep?.call('tenant');
+        await customStatement('PRAGMA user_version = $appSchemaVersion');
+      });
     },
     onUpgrade: (m, from, to) async {
-      // Version 1 is the first: nothing to upgrade from. Anything else
-      // is a file this app does not know.
-      throw NewerSchema(from, to);
+      throw StateError('no way to upgrade a database from $from to $to');
     },
     beforeOpen: (details) async {
       if (_encrypted) {
@@ -288,6 +389,17 @@ class AppDb extends _$AppDb {
       if (fk.data.values.first != 1) {
         throw StateError('foreign keys are not enforced');
       }
+      final rt = await customSelect('PRAGMA recursive_triggers').getSingle();
+      if (rt.data.values.first != 1) {
+        throw StateError('recursive triggers are off');
+      }
+      // The file may have changed since the first check.
+      final row = await (select(
+        settings,
+      )..where((s) => s.key.equals(tenantSettingKey))).getSingleOrNull();
+      if (row == null || row.value != tenantId) {
+        throw WrongTenant(expected: tenantId, found: row?.value);
+      }
     },
   );
 
@@ -295,12 +407,12 @@ class AppDb extends _$AppDb {
   /// the caller set it to something else.
   Future<void> _createTriggers(String table) async {
     await customStatement('''
-CREATE TRIGGER "${table}_no_delete" BEFORE DELETE ON "$table"
+CREATE TRIGGER IF NOT EXISTS "${table}_no_delete" BEFORE DELETE ON "$table"
 BEGIN
   SELECT RAISE(ABORT, 'rows are never deleted');
 END''');
     await customStatement('''
-CREATE TRIGGER "${table}_touch" AFTER UPDATE ON "$table"
+CREATE TRIGGER IF NOT EXISTS "${table}_touch" AFTER UPDATE ON "$table"
 FOR EACH ROW WHEN NEW."updatedAt" = OLD."updatedAt"
 BEGIN
   UPDATE "$table" SET "updatedAt" =

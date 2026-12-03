@@ -7,33 +7,7 @@ import 'package:salon_desk/db/app_db.dart';
 import 'package:salon_desk/db/key_store.dart';
 import 'package:sqlite3/sqlite3.dart' as raw;
 
-const _name = 'Mohamed Ali Hassan';
-const _arabicName = 'محمد علي حسن';
-
-Uint8List _key([int seed = 1]) =>
-    Uint8List.fromList(List.generate(32, (i) => (i * 7 + seed) & 0xff));
-
-String _hex(Uint8List k) =>
-    k.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-
-bool _contains(Uint8List haystack, List<int> needle) {
-  outer:
-  for (var i = 0; i <= haystack.length - needle.length; i++) {
-    for (var j = 0; j < needle.length; j++) {
-      if (haystack[i + j] != needle[j]) continue outer;
-    }
-    return true;
-  }
-  return false;
-}
-
-Future<void> _addCustomer(AppDb db, String name) =>
-    db.into(db.customers).insert(CustomersCompanion.insert(name: name));
-
-Future<int> _count(AppDb db, String table) async {
-  final r = await db.customSelect('SELECT count(*) AS c FROM "$table"').get();
-  return r.single.read<int>('c');
-}
+import 'helpers.dart';
 
 void main() {
   late Directory dir;
@@ -54,24 +28,24 @@ void main() {
 
   group('encrypted file', () {
     test('data survives closing and reopening with the same key', () async {
-      var db = await AppDb.open(file, _key(), tenantId: 'salon1');
-      await _addCustomer(db, _name);
+      var db = await AppDb.open(file, testKey(), tenantId: 'salon1');
+      await addCustomer(db, ali);
       await db.close();
 
-      db = await AppDb.open(file, _key(), tenantId: 'salon1');
+      db = await AppDb.open(file, testKey(), tenantId: 'salon1');
       final rows = await db.select(db.customers).get();
       await db.close();
-      expect(rows.map((c) => c.name), [_name]);
+      expect(rows.map((c) => c.name), [ali]);
     });
 
     test('a wrong key fails to open and leaves the file untouched', () async {
-      final db = await AppDb.open(file, _key(1), tenantId: 'salon1');
-      await _addCustomer(db, _name);
+      final db = await AppDb.open(file, testKey(1), tenantId: 'salon1');
+      await addCustomer(db, ali);
       await db.close();
       final before = file.readAsBytesSync();
 
       await expectLater(
-        AppDb.open(file, _key(2), tenantId: 'salon1'),
+        AppDb.open(file, testKey(2), tenantId: 'salon1'),
         throwsA(isA<WrongKey>()),
       );
       expect(file.readAsBytesSync(), before);
@@ -97,24 +71,24 @@ void main() {
 
     test('the file bytes contain neither "SQLite format 3" nor a saved '
         'customer name', () async {
-      final db = await AppDb.open(file, _key(), tenantId: 'salon1');
-      await _addCustomer(db, _name);
-      await _addCustomer(db, _arabicName);
+      final db = await AppDb.open(file, testKey(), tenantId: 'salon1');
+      await addCustomer(db, ali);
+      await addCustomer(db, arabicName);
       await db.close();
 
       final bytes = file.readAsBytesSync();
       expect(bytes.length, greaterThan(4096));
-      expect(_contains(bytes, 'SQLite format 3'.codeUnits), isFalse);
-      expect(_contains(bytes, _name.codeUnits), isFalse);
-      expect(_contains(bytes, 'Mohamed'.codeUnits), isFalse);
-      expect(_contains(bytes, _arabicName.codeUnits), isFalse);
-      expect(_contains(bytes, 'customers'.codeUnits), isFalse);
+      expect(containsBytes(bytes, 'SQLite format 3'.codeUnits), isFalse);
+      expect(containsBytes(bytes, utf8Of(ali)), isFalse);
+      expect(containsBytes(bytes, utf8Of('Mohamed')), isFalse);
+      expect(containsBytes(bytes, utf8Of(arabicName)), isFalse);
+      expect(containsBytes(bytes, 'customers'.codeUnits), isFalse);
     });
 
     test('the -wal file holds no customer name in plain text', () async {
-      final db = await AppDb.open(file, _key(), tenantId: 'salon1');
-      await _addCustomer(db, _name);
-      await _addCustomer(db, _arabicName);
+      final db = await AppDb.open(file, testKey(), tenantId: 'salon1');
+      await addCustomer(db, ali);
+      await addCustomer(db, arabicName);
 
       // The database is still open, so the write-ahead log is still there.
       final wal = File('${file.path}-wal');
@@ -122,14 +96,14 @@ void main() {
       final bytes = wal.readAsBytesSync();
       await db.close();
       expect(bytes.length, greaterThan(4096));
-      expect(_contains(bytes, 'Mohamed'.codeUnits), isFalse);
-      expect(_contains(bytes, _name.codeUnits), isFalse);
-      expect(_contains(bytes, _arabicName.codeUnits), isFalse);
+      expect(containsBytes(bytes, utf8Of('Mohamed')), isFalse);
+      expect(containsBytes(bytes, utf8Of(ali)), isFalse);
+      expect(containsBytes(bytes, utf8Of(arabicName)), isFalse);
     });
 
     test('close() releases the files so they can be deleted', () async {
-      final db = await AppDb.open(file, _key(), tenantId: 'salon1');
-      await _addCustomer(db, _name);
+      final db = await AppDb.open(file, testKey(), tenantId: 'salon1');
+      await addCustomer(db, ali);
       await db.close();
       file.deleteSync();
       for (final ext in ['-wal', '-shm']) {
@@ -151,7 +125,7 @@ void main() {
     });
 
     test('settings are WAL, synchronous FULL, foreign keys on', () async {
-      final db = await AppDb.open(file, _key(), tenantId: 'salon1');
+      final db = await AppDb.open(file, testKey(), tenantId: 'salon1');
       Future<Object?> pragma(String p) async =>
           (await db.customSelect('PRAGMA $p').get()).single.data.values.first;
       expect(await pragma('journal_mode'), 'wal');
@@ -162,30 +136,30 @@ void main() {
     });
 
     test('a failed transaction leaves no rows in an encrypted file', () async {
-      final f = await AppDb.open(file, _key(), tenantId: 'salon1');
+      final f = await AppDb.open(file, testKey(), tenantId: 'salon1');
       await expectLater(
         f.transaction(() async {
-          await _addCustomer(f, _name);
+          await addCustomer(f, ali);
           throw StateError('boom');
         }),
         throwsStateError,
       );
-      expect(await _count(f, 'customers'), 0);
+      expect(await rowCount(f, 'customers'), 0);
       await f.close();
     });
 
     test(
       'a file made by a newer schema is refused and left untouched',
       () async {
-        await (await AppDb.open(file, _key(), tenantId: 'salon1')).close();
+        await (await AppDb.open(file, testKey(), tenantId: 'salon1')).close();
         final c = raw.sqlite3.open(file.path);
-        c.execute('PRAGMA key = "x\'${_hex(_key())}\'"');
+        c.execute('PRAGMA key = "x\'${hexOf(testKey())}\'"');
         c.execute('PRAGMA user_version = 99');
         c.close();
         final before = file.readAsBytesSync();
 
         await expectLater(
-          AppDb.open(file, _key(), tenantId: 'salon1'),
+          AppDb.open(file, testKey(), tenantId: 'salon1'),
           throwsA(isA<NewerSchema>()),
         );
         expect(file.readAsBytesSync(), before);
@@ -193,15 +167,15 @@ void main() {
     );
 
     test('a file of another tenant is refused', () async {
-      await (await AppDb.open(file, _key(), tenantId: 'salon1')).close();
+      await (await AppDb.open(file, testKey(), tenantId: 'salon1')).close();
       final before = file.readAsBytesSync();
       await expectLater(
-        AppDb.open(file, _key(), tenantId: 'salon2'),
+        AppDb.open(file, testKey(), tenantId: 'salon2'),
         throwsA(isA<WrongTenant>()),
       );
       expect(file.readAsBytesSync(), before);
       // The right tenant still opens it.
-      await (await AppDb.open(file, _key(), tenantId: 'salon1')).close();
+      await (await AppDb.open(file, testKey(), tenantId: 'salon1')).close();
     });
 
     test('an unencrypted build is detected', () {
@@ -223,12 +197,12 @@ void main() {
     test('a failed transaction leaves no rows', () async {
       await expectLater(
         db.transaction(() async {
-          await _addCustomer(db, _name);
+          await addCustomer(db, ali);
           throw StateError('boom');
         }),
         throwsStateError,
       );
-      expect(await _count(db, 'customers'), 0);
+      expect(await rowCount(db, 'customers'), 0);
     });
 
     test('every table has id, tenantId, createdAt, updatedAt', () async {
@@ -258,7 +232,7 @@ void main() {
       'id is a UUID v4, tenantId is filled, times are UTC milliseconds',
       () async {
         final before = DateTime.now().toUtc();
-        await _addCustomer(db, _name);
+        await addCustomer(db, ali);
         final after = DateTime.now().toUtc();
         final c = (await db.select(db.customers).get()).single;
         expect(
@@ -294,7 +268,7 @@ void main() {
     test(
       'updatedAt moves on every update, unless the caller sets it',
       () async {
-        await _addCustomer(db, _name);
+        await addCustomer(db, ali);
         final first = (await db.select(db.customers).get()).single;
         await Future<void>.delayed(const Duration(milliseconds: 5));
         await (db.update(db.customers)..where((c) => c.id.equals(first.id)))
@@ -319,7 +293,7 @@ void main() {
     );
 
     test('updatedAt strictly increases even inside one millisecond', () async {
-      await _addCustomer(db, _name);
+      await addCustomer(db, ali);
       var last = (await db.select(db.customers).get()).single.updatedAt;
       for (var i = 0; i < 5; i++) {
         await db.customUpdate(
@@ -349,13 +323,16 @@ void main() {
             reason: t.actualTableName,
           );
         }
-        await _addCustomer(db, _name);
+        await addCustomer(db, ali);
         await expectLater(
           db.customStatement('DELETE FROM customers'),
-          throwsA(anything),
+          failsWith('rows are never deleted'),
         );
-        await expectLater((db.delete(db.customers)).go(), throwsA(anything));
-        expect(await _count(db, 'customers'), 1);
+        await expectLater(
+          (db.delete(db.customers)).go(),
+          failsWith('rows are never deleted'),
+        );
+        expect(await rowCount(db, 'customers'), 1);
       },
     );
 
@@ -372,9 +349,9 @@ void main() {
                 total: 0,
               ),
             ),
-        throwsA(anything),
+        failsWith('FOREIGN KEY constraint failed'),
       );
-      expect(await _count(db, 'sales'), 0);
+      expect(await rowCount(db, 'sales'), 0);
     });
 
     test('fixed word lists and weeklyOff are checked', () async {
@@ -391,7 +368,7 @@ void main() {
                 hiredMonth: '2026-01',
               ),
             ),
-        throwsA(anything),
+        failsWith('CHECK constraint failed'),
       );
       await expectLater(
         db
@@ -406,7 +383,7 @@ void main() {
                 hiredMonth: '2026-01',
               ),
             ),
-        throwsA(anything),
+        failsWith('CHECK constraint failed'),
       );
       await db
           .into(db.staff)
@@ -420,7 +397,7 @@ void main() {
               hiredMonth: '2026-01',
             ),
           );
-      expect(await _count(db, 'staff'), 1);
+      expect(await rowCount(db, 'staff'), 1);
     });
 
     test('unique keys hold per tenant, and a day is marked once', () async {
@@ -431,7 +408,7 @@ void main() {
         db
             .into(db.settings)
             .insert(SettingsCompanion.insert(key: 'salonName', value: 'b')),
-        throwsA(anything),
+        failsWith('UNIQUE constraint failed'),
       );
       // Same key under another tenant is fine (raw insert).
       await db.customStatement(
@@ -461,7 +438,7 @@ void main() {
             .insert(
               StaffDaysCompanion.insert(staffId: 's1', date: '2026-12-03'),
             ),
-        throwsA(anything),
+        failsWith('UNIQUE constraint failed'),
       );
       // Unmarking a day is an update, never a delete.
       await (db.update(
@@ -473,7 +450,7 @@ void main() {
     test('a second tenant cannot open while one is open', () async {
       expect(() => AppDb.memory(tenantId: 'salon2'), throwsStateError);
       await expectLater(
-        AppDb.open(file, _key(), tenantId: 'salon2'),
+        AppDb.open(file, testKey(), tenantId: 'salon2'),
         throwsStateError,
       );
       expect(file.existsSync(), isFalse);
@@ -482,7 +459,7 @@ void main() {
     test('the tenant frees up after close', () async {
       await db.close();
       final other = AppDb.memory(tenantId: 'salon2');
-      await _addCustomer(other, _name);
+      await addCustomer(other, ali);
       expect(
         (await other.select(other.customers).get()).single.tenantId,
         'salon2',
@@ -516,14 +493,14 @@ void main() {
       final files = dir.listSync().whereType<File>().toList();
       expect(files, isNotEmpty);
       for (final f in files) {
-        expect(_contains(f.readAsBytesSync(), k), isFalse, reason: f.path);
-        expect(_contains(f.readAsBytesSync(), _hex(k).codeUnits), isFalse);
+        expect(containsBytes(f.readAsBytesSync(), k), isFalse, reason: f.path);
+        expect(containsBytes(f.readAsBytesSync(), hexOf(k).codeUnits), isFalse);
       }
     });
 
     test('write replaces the key, atomically (no temp file left)', () async {
       await store.readOrCreate('salon');
-      final k = _key(9);
+      final k = testKey(9);
       await store.write('salon', k);
       expect(await store.readOrCreate('salon'), k);
       expect(
@@ -628,8 +605,8 @@ void main() {
       final k = await s.readOrCreate('a');
       expect(k.length, 32);
       expect(await s.readOrCreate('a', mayCreate: false), k);
-      await s.write('a', _key(3));
-      expect(await s.readOrCreate('a'), _key(3));
+      await s.write('a', testKey(3));
+      expect(await s.readOrCreate('a'), testKey(3));
       await expectLater(s.write('a', Uint8List(5)), throwsArgumentError);
     });
   });
