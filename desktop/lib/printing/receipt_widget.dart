@@ -44,9 +44,12 @@ String _dateTime(DateTime d) {
 
 /// The receipt as a widget. Black on white, square, no shadows.
 class ReceiptWidget extends StatelessWidget {
-  const ReceiptWidget(this.data, {super.key});
+  const ReceiptWidget(this.data, {this.logoImage, super.key});
 
   final ReceiptData data;
+
+  /// The decoded [ReceiptData.logo]. Decoding is async, so the caller does it.
+  final ui.Image? logoImage;
 
   @override
   Widget build(BuildContext context) {
@@ -65,10 +68,13 @@ class ReceiptWidget extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (d.logo != null)
+              if (logoImage != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
-                  child: Image.memory(d.logo!, height: 64),
+                  child: SizedBox(
+                    height: 64,
+                    child: RawImage(image: logoImage, fit: BoxFit.contain),
+                  ),
                 ),
               _title(d.salonName, 29),
               Text(
@@ -84,7 +90,8 @@ class ReceiptWidget extends StatelessWidget {
               if (d.bookingRef != null)
                 _row(S.rcBooking, d.bookingRef!, ltr: true),
               const _Dashes(),
-              for (final l in d.lines) _row(l.name, _pounds(l.amount)),
+              for (final l in d.lines)
+                _row(l.barber == null ? l.name : '${l.name} (${l.barber})', _pounds(l.amount)),
               const _Dashes(),
               if (d.discount > 0) _row(S.rcDiscount, _pounds(d.discount)),
               _row(S.rcTotal, '${_pounds(d.total)} ${S.rcPound}', bold: true),
@@ -158,6 +165,15 @@ class _DashPainter extends CustomPainter {
 /// Draws the receipt off screen and returns it as a PNG, 576 px wide.
 /// Needs no window, so it also works in `flutter test`.
 Future<Uint8List> receiptPng(ReceiptData d) async {
+  // Decode first: Image.memory would decode later than our single paint.
+  ui.Image? logo;
+  if (d.logo != null) {
+    try {
+      logo = (await (await ui.instantiateImageCodec(d.logo!)).getNextFrame()).image;
+    } catch (_) {
+      logo = null; // bad logo bytes: print the receipt without it
+    }
+  }
   final holder = RenderPositionedBox(alignment: Alignment.topLeft);
   final view = WidgetsBinding.instance.platformDispatcher.implicitView ??
       WidgetsBinding.instance.platformDispatcher.views.first;
@@ -180,7 +196,7 @@ Future<Uint8List> receiptPng(ReceiptData d) async {
   final owner = BuildOwner(focusManager: FocusManager());
   final root = _OffscreenRoot(
     container: holder,
-    child: RepaintBoundary(child: ReceiptWidget(d)),
+    child: RepaintBoundary(child: ReceiptWidget(d, logoImage: logo)),
   ).attach(owner);
   pipeline
     ..flushLayout()
@@ -192,6 +208,7 @@ Future<Uint8List> receiptPng(ReceiptData d) async {
   final image = await boundary.toImage(pixelRatio: _pixelRatio);
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
   image.dispose();
+  logo?.dispose();
 
   // Unmount so nothing of the receipt stays alive.
   _OffscreenRoot(container: holder, child: const SizedBox()).attach(owner, root);

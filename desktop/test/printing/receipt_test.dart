@@ -18,14 +18,15 @@ ReceiptData sample({String? replaces}) => ReceiptData(
       customer: S.sampleCustomer,
       bookingRef: 'B-102',
       lines: const [
-        ReceiptLine(name: S.sampleService1, amount: 15000),
-        ReceiptLine(name: S.sampleService2, amount: 5000),
+        ReceiptLine(name: S.sampleProduct, amount: 3000),
+        ReceiptLine(name: S.sampleService1, amount: 15000, barber: S.sampleBarber),
+        ReceiptLine(name: S.sampleService2, amount: 5000, barber: S.sampleBarber),
       ],
       discount: 2000,
-      total: 18000,
+      total: 21000,
       methodLabel: S.sampleMethod,
-      given: 20000,
-      change: 2000,
+      given: 25000,
+      change: 4000,
     );
 
 void main() {
@@ -59,7 +60,7 @@ void main() {
       ),
     );
 
-    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    double top(String text) => tester.getTopLeft(find.textContaining(text)).dy;
     final order = [
       top(S.rcNumber),
       top(S.rcDate),
@@ -75,9 +76,106 @@ void main() {
       expect(order[i], greaterThan(order[i - 1]), reason: 'row $i is not below row ${i - 1}');
     }
     expect(find.text('0012'), findsOneWidget);
-    expect(find.text('180 ${S.rcPound}'), findsOneWidget);
+    expect(find.text('210 ${S.rcPound}'), findsOneWidget);
     expect(find.text(S.rcOwed), findsNothing);
     expect(find.text(S.rcReplaces), findsNothing);
+  });
+
+  testWidgets('a line with a barber shows him in brackets, a product shows none',
+      (tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.rtl,
+        child: Center(child: ReceiptWidget(sample())),
+      ),
+    );
+    expect(find.text('${S.sampleService1} (${S.sampleBarber})'), findsOneWidget);
+    expect(find.text(S.sampleProduct), findsOneWidget);
+    expect(find.textContaining('('), findsNWidgets(2));
+  });
+
+  group('logo', () {
+    Future<Uint8List> solidPng(int w, int h, Color c) async {
+      final rec = ui.PictureRecorder();
+      Canvas(rec).drawRect(
+        Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+        Paint()..color = c,
+      );
+      final img = await rec.endRecording().toImage(w, h);
+      return (await img.toByteData(format: ui.ImageByteFormat.png))!
+          .buffer
+          .asUint8List();
+    }
+
+    ReceiptData withLogo(Uint8List? logo) {
+      final s = sample();
+      return ReceiptData(
+        salonName: s.salonName,
+        logo: logo,
+        phone: s.phone,
+        number: s.number,
+        at: s.at,
+        customer: s.customer,
+        lines: s.lines,
+        total: s.total,
+        methodLabel: s.methodLabel,
+        given: s.given,
+      );
+    }
+
+    Future<(int w, int h, int red)> redCount(Uint8List png) async {
+      final image =
+          (await (await ui.instantiateImageCodec(png)).getNextFrame()).image;
+      final px = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!
+          .buffer
+          .asUint8List();
+      var red = 0;
+      for (var i = 0; i < px.length; i += 4) {
+        if (px[i] > 200 && px[i + 1] < 60 && px[i + 2] < 60) red++;
+      }
+      return (image.width, image.height, red);
+    }
+
+    const red = Color(0xFFFF0000);
+
+    test('the logo own pixels are drawn on the receipt', () async {
+      final withPng = await receiptPng(withLogo(await solidPng(40, 40, red)));
+      final out = Platform.environment['LOGO_PNG_OUT'];
+      if (out != null) File(out).writeAsBytesSync(withPng);
+      final plain = await redCount(await receiptPng(withLogo(null)));
+      final logo = await redCount(
+        await receiptPng(withLogo(await solidPng(40, 40, red))),
+      );
+      expect(plain.$3, 0);
+      expect(logo.$3, greaterThan(2000)); // a 64 logical px square at ratio 2
+      expect(logo.$2, greaterThan(plain.$2));
+    });
+
+    test('a very wide logo stays inside the paper width', () async {
+      final r = await redCount(
+        await receiptPng(withLogo(await solidPng(2000, 10, red))),
+      );
+      expect(r.$1, 576);
+      expect(r.$3, greaterThan(500));
+    });
+
+    test('a very tall logo gets a sensible height', () async {
+      final base = await redCount(await receiptPng(withLogo(null)));
+      final r = await redCount(
+        await receiptPng(withLogo(await solidPng(100, 2000, red))),
+      );
+      expect(r.$3, greaterThan(100));
+      expect(r.$2 - base.$2, lessThan(200));
+    });
+
+    test('garbage logo bytes still give a receipt png', () async {
+      final png = await receiptPng(
+        withLogo(Uint8List.fromList([1, 2, 3, 4, 5])),
+      );
+      final r = await redCount(png);
+      expect(r.$1, 576);
+      expect(r.$3, 0);
+    });
   });
 
   testWidgets('replaced receipt shows "بدل إيصال 0011"', (tester) async {

@@ -61,8 +61,8 @@ class _PrintTestPageState extends State<PrintTestPage> {
         at: DateTime.now(),
         customer: S.sampleCustomer,
         lines: const [
-          ReceiptLine(name: S.sampleService1, amount: 15000),
-          ReceiptLine(name: S.sampleService2, amount: 5000),
+          ReceiptLine(name: S.sampleService1, amount: 15000, barber: S.sampleBarber),
+          ReceiptLine(name: S.sampleService2, amount: 5000, barber: S.sampleBarber),
         ],
         total: 20000,
         methodLabel: S.sampleMethod,

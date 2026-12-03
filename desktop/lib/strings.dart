@@ -48,7 +48,9 @@ abstract final class S {
   // Sample receipt (print test only)
   static const sampleSalon = 'صالون النخبة';
   static const sampleCustomer = 'محمد أحمد';
-  static const sampleService1 = 'قص شعر (أحمد)';
-  static const sampleService2 = 'حلاقة دقن (أحمد)';
+  static const sampleService1 = 'قص شعر';
+  static const sampleService2 = 'حلاقة دقن';
+  static const sampleBarber = 'أحمد';
+  static const sampleProduct = 'شامبو';
   static const sampleMethod = 'كاش';
 }

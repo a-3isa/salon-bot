@@ -2,10 +2,13 @@ import 'dart:typed_data';
 
 /// One service or product row on a receipt. [amount] is in piastres.
 class ReceiptLine {
-  const ReceiptLine({required this.name, required this.amount});
+  const ReceiptLine({required this.name, required this.amount, this.barber});
 
   final String name;
   final int amount;
+
+  /// Barber who did this service; null for a product.
+  final String? barber;
 }
 
 /// Everything a receipt shows. All money is `int` piastres (100 = 1 pound).
