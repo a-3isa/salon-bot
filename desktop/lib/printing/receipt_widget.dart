@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../core/money.dart';
 import '../strings.dart';
 import 'receipt_data.dart';
 
@@ -21,19 +22,6 @@ const _text = TextStyle(
   height: 1.6,
   color: _ink,
 );
-
-/// Money for the receipt: whole pounds, or two decimals when piastres remain.
-String _pounds(int piastres) {
-  final a = piastres.abs();
-  final whole = (a ~/ 100).toString();
-  final grouped = whole.replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => ',',
-  );
-  final c = a % 100;
-  final frac = c == 0 ? '' : '.${c.toString().padLeft(2, '0')}';
-  return '${piastres < 0 ? '-' : ''}$grouped$frac';
-}
 
 String _dateTime(DateTime d) {
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
@@ -91,13 +79,13 @@ class ReceiptWidget extends StatelessWidget {
                 _row(S.rcBooking, d.bookingRef!, ltr: true),
               const _Dashes(),
               for (final l in d.lines)
-                _row(l.barber == null ? l.name : '${l.name} (${l.barber})', _pounds(l.amount)),
+                _row(l.barber == null ? l.name : '${l.name} (${l.barber})', formatPounds(l.amount)),
               const _Dashes(),
-              if (d.discount > 0) _row(S.rcDiscount, _pounds(d.discount)),
-              _row(S.rcTotal, '${_pounds(d.total)} ${S.rcPound}', bold: true),
-              _row('${S.rcPaid} ${d.methodLabel}', _pounds(d.given)),
-              if (d.change > 0) _row(S.rcChange, _pounds(d.change)),
-              if (d.owed > 0) _row(S.rcOwed, _pounds(d.owed)),
+              if (d.discount > 0) _row(S.rcDiscount, formatPounds(d.discount)),
+              _row(S.rcTotal, '${formatPounds(d.total)} ${S.rcPound}', bold: true),
+              _row('${S.rcPaid} ${d.methodLabel}', formatPounds(d.given)),
+              if (d.change > 0) _row(S.rcChange, formatPounds(d.change)),
+              if (d.owed > 0) _row(S.rcOwed, formatPounds(d.owed)),
               const _Dashes(),
               _title(named ? '${S.rcWelcomeTo} $firstName' : S.rcWelcome, 24),
             ],
