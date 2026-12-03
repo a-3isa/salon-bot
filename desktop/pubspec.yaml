@@ -1,0 +1,52 @@
+﻿name: salon_desk
+description: "Offline salon management app (Arabic, right to left)."
+publish_to: 'none'
+
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  drift: 2.35.4
+  # 3.9.2 needs record_use, which conflicts with the meta pin of this Flutter SDK.
+  sqlite3: 3.5.2
+  flutter_riverpod: 3.5.0
+  cryptography: 2.9.0
+  pdf: 3.13.1
+  printing: 5.15.1
+  win32: 6.4.0
+  ffi: ^2.2.0
+  path: ^1.9.1
+  file_selector: 1.1.0
+  uuid: 4.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: 2.35.3
+  build_runner: ^2.15.1
+  msix: 3.18.0
+
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Lalezar
+      fonts:
+        - asset: assets/fonts/Lalezar-Regular.ttf
+    - family: Tajawal
+      fonts:
+        - asset: assets/fonts/Tajawal-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Tajawal-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Tajawal-Bold.ttf
+          weight: 700

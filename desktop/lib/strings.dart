@@ -1,0 +1,54 @@
+/// Every Arabic text of the app lives here. Later tasks add to it.
+abstract final class S {
+  // App
+  static const appName = 'صالون';
+
+  // Receipt
+  static const rcNumber = 'إيصال رقم';
+  static const rcReplaces = 'بدل إيصال';
+  static const rcDate = 'التاريخ';
+  static const rcCustomer = 'العميل';
+  static const rcBooking = 'رقم الحجز';
+  static const rcDiscount = 'الخصم';
+  static const rcTotal = 'الإجمالي';
+  static const rcPaid = 'المدفوع';
+  static const rcChange = 'الباقي';
+  static const rcOwed = 'لسه عليه';
+  static const rcPound = 'جنيه';
+  static const rcWelcome = 'نورتنا';
+  static const rcWelcomeTo = 'نورتنا يا';
+  static const rcWalkIn = 'زبون';
+  static const am = 'ص';
+  static const pm = 'م';
+  static const months = [
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+
+  // Print test page
+  static const printTestTitle = 'تجربة الطباعة';
+  static const printer = 'الطابعة';
+  static const refresh = 'تحديث';
+  static const noPrinters = 'مفيش طابعات متوصلة';
+  static const printTestButton = 'اطبع إيصال تجريبي';
+  static const printOk = 'تمت الطباعة';
+  static const printNoPrinter = 'الطابعة مش موجودة';
+  static const printFailed = 'الطباعة فشلت';
+
+  // Sample receipt (print test only)
+  static const sampleSalon = 'صالون النخبة';
+  static const sampleCustomer = 'محمد أحمد';
+  static const sampleService1 = 'قص شعر (أحمد)';
+  static const sampleService2 = 'حلاقة دقن (أحمد)';
+  static const sampleMethod = 'كاش';
+}
