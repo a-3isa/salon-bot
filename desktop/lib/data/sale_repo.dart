@@ -227,7 +227,7 @@ class SaleRepo {
           ),
         );
 
-    final number = await _nextNumber();
+    final number = await nextReceiptNumber(_db);
     final receipt = await _db
         .into(_db.receipts)
         .insertReturning(
@@ -274,14 +274,24 @@ class SaleRepo {
     for (final s in await _db.select(_db.staff).get()) {
       names[s.id] = s.name;
     }
-    final payment =
+    final pays =
         await (_db.select(_db.payments)
               ..where((p) => p.saleId.equals(sale.id))
               ..orderBy([
                 (p) => OrderingTerm.asc(const CustomExpression<int>('rowid')),
-              ])
-              ..limit(1))
-            .getSingle();
+              ]))
+            .get();
+    // The first payment is the sale itself. Later rows are edits and
+    // refunds (see CutRepo): they move what was handed over and what was
+    // paid, so given minus total is the change and total minus paid is owed.
+    final first = pays.first;
+    final paid = pays.fold<int>(0, (a, p) => a + p.amount);
+    final given =
+        first.given + pays.skip(1).fold<int>(0, (a, p) => a + p.amount);
+    // The way the money is held now: the latest payment that took money.
+    final method = pays
+        .lastWhere((p) => p.amount > 0, orElse: () => first)
+        .method;
     final settings = await SettingsRepo(_db).load();
     return ReceiptData(
       salonName: settings.name,
@@ -302,10 +312,10 @@ class SaleRepo {
       ],
       discount: sale.discount,
       total: sale.total,
-      methodLabel: _methodLabels[payment.method] ?? payment.method,
-      given: payment.given,
-      // TODO(task 9): revisit change and given once edits add payment lines.
-      change: payment.given > sale.total ? payment.given - sale.total : 0,
+      methodLabel: _methodLabels[method] ?? method,
+      given: given,
+      change: given > sale.total ? given - sale.total : 0,
+      owed: sale.total > paid ? sale.total - paid : 0,
     );
   }
 
@@ -392,23 +402,22 @@ class SaleRepo {
       return other != null && other < mine;
     });
   }
+}
 
-  /// Raises the counter row and returns the new number, at least 4 digits.
-  /// Runs inside the payment's transaction, so a failed payment gives the
-  /// number back.
-  Future<String> _nextNumber() async {
-    final saved = int.tryParse(await readSetting(_db, _counterKey) ?? '');
-    final last = saved ?? await _receiptRows();
-    final next = last + 1;
-    await writeSetting(_db, _counterKey, '$next');
-    return next.toString().padLeft(4, '0');
-  }
+/// Raises the receipt counter row and returns the new number, at least 4
+/// digits. Runs inside the caller's transaction, so a failed payment or edit
+/// gives the number back. The one place numbers are made: [SaleRepo.pay] and
+/// the cut edits both use it.
+Future<String> nextReceiptNumber(AppDb db) async {
+  final saved = int.tryParse(await readSetting(db, _counterKey) ?? '');
+  final last = saved ?? await _receiptRows(db);
+  final next = last + 1;
+  await writeSetting(db, _counterKey, '$next');
+  return next.toString().padLeft(4, '0');
+}
 
-  Future<int> _receiptRows() async {
-    final n = _db.receipts.id.count();
-    final row = await (_db.selectOnly(
-      _db.receipts,
-    )..addColumns([n])).getSingle();
-    return row.read(n) ?? 0;
-  }
+Future<int> _receiptRows(AppDb db) async {
+  final n = db.receipts.id.count();
+  final row = await (db.selectOnly(db.receipts)..addColumns([n])).getSingle();
+  return row.read(n) ?? 0;
 }
