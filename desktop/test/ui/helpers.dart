@@ -10,6 +10,7 @@ import 'package:salon_desk/db/app_db.dart';
 import 'package:salon_desk/printing/receipt_data.dart';
 import 'package:salon_desk/printing/receipt_printer.dart';
 import 'package:salon_desk/printing/record_sheet.dart';
+import 'package:salon_desk/printing/slip_sheet.dart';
 import 'package:salon_desk/security/admin_lock.dart';
 import 'package:salon_desk/ui/app.dart';
 
@@ -35,8 +36,8 @@ class FakeReceiptPrinter implements ReceiptPrinter {
 }
 
 /// What [pumpApp] built, so a test can reach the database, clock and lock.
-/// [printer] is the fake printer, [receipts] and [records] are what the fake
-/// renderers were asked to draw.
+/// [printer] is the fake printer, [receipts], [records] and [slips] are what
+/// the fake renderers were asked to draw.
 class AppHarness {
   AppHarness(
     this.db,
@@ -45,9 +46,11 @@ class AppHarness {
     FakeReceiptPrinter? printer,
     List<ReceiptData>? receipts,
     List<RecordData>? records,
+    List<SlipData>? slips,
   }) : printer = printer ?? FakeReceiptPrinter(),
        receipts = receipts ?? [],
-       records = records ?? [];
+       records = records ?? [],
+       slips = slips ?? [];
 
   final AppDb db;
   final FakeClock clock;
@@ -55,6 +58,7 @@ class AppHarness {
   final FakeReceiptPrinter printer;
   final List<ReceiptData> receipts;
   final List<RecordData> records;
+  final List<SlipData> slips;
 }
 
 /// Runs the whole app on a memory database with sample data: a salon name,
@@ -78,6 +82,7 @@ Future<AppHarness> pumpApp(
   final printer = FakeReceiptPrinter();
   final receipts = <ReceiptData>[];
   final records = <RecordData>[];
+  final slips = <SlipData>[];
 
   // Real isolates and database work need real time, not the test clock.
   await tester.runAsync(() async {
@@ -108,6 +113,10 @@ Future<AppHarness> pumpApp(
           records.add(d);
           return Uint8List.fromList([1, 2, 3]);
         }),
+        slipRendererProvider.overrideWithValue((d) async {
+          slips.add(d);
+          return Uint8List.fromList([1, 2, 3]);
+        }),
         ...overrides,
       ],
       child: const SalonApp(),
@@ -121,6 +130,7 @@ Future<AppHarness> pumpApp(
     printer: printer,
     receipts: receipts,
     records: records,
+    slips: slips,
   );
 }
 

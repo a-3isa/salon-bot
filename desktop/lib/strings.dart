@@ -428,4 +428,196 @@ abstract final class S {
   static const psBadSalary = 'المرتب لازم رقم من صفر وفوق.';
   static const psSaved = 'اتحفظ. يمشي على القصات الجديدة.';
   static const psLoadFailed = 'مقدرتش أقرا طريقة الدفع. ارجع وجرب تاني.';
+
+  // Money screen (words as in the mockup)
+  static const done = 'تم';
+  static const actionOpenMoney = 'تفتح الحسابات';
+  static const actionExpense = 'تصرف مصروف';
+  static const actionExpenseEdit = 'تعدل مصروف';
+  static const actionAdvance = 'تدي سلفة';
+  static const actionPaySalary = 'تصرف مرتب';
+  static const actionStock = 'تغير المخزن';
+  static const actionCloseDay = 'تقفل اليوم';
+  static const actionChangePassword = 'تغير كلمة السر';
+  static const mnToday = 'اليوم';
+  static const mnExpenses = 'المصاريف';
+  static const mnSalaries = 'المرتبات';
+  static const mnStock = 'المخزن';
+  static const mnLoadFailed = 'مقدرتش أفتح الحسابات. جرب تاني.';
+
+  // Money: today
+  static const tdIncome = 'دخل النهارده';
+  static const tdExpenses = 'مصاريف';
+  static const tdCuts = 'القصات';
+  static const tdShare = 'نصيبه';
+  static const tdDrawer = 'درج الكاش';
+  static const tdOpening = 'أول اليوم';
+  static const tdCash = 'دخل كاش';
+  static const tdAdvances = 'سلف';
+  static const tdSalaries = 'مرتبات';
+  static const tdExpected = 'لازم يكون فيه';
+  static String tdLastClose(String pounds) => 'آخر قفل: اتعد $pounds';
+  static const tdBalanced = 'مظبوط';
+  static String tdMore(String pounds) => 'زيادة $pounds جنيه';
+  static String tdLess(String pounds) => 'ناقص $pounds جنيه';
+  static const tdClose = 'اقفل اليوم';
+  static const tdCloseAgain = 'عدّ الدرج تاني';
+
+  // Money: close the day
+  static const cdTitle = 'اقفل اليوم';
+  static String cdInfo(String pounds) => 'لازم يكون فيه $pounds جنيه.';
+  static const cdExpected = 'اللي المفروض يكون في الدرج';
+  static const cdCounted = 'عدّ الكاش واكتب المبلغ';
+  static const cdConfirm = 'اقفل';
+  static const cdNeedAmount = 'اكتب المبلغ اللي في الدرج.';
+  static const cdBalanced = 'اليوم اتقفل، الدرج مظبوط';
+  static String cdMore(String pounds) => 'اليوم اتقفل، زيادة $pounds جنيه';
+  static String cdLess(String pounds) => 'اليوم اتقفل، ناقص $pounds جنيه';
+  static const cdFailed = 'القفل ماتسجلش. جرب تاني.';
+
+  // Money: expenses
+  static const exMonthTotal = 'مصاريف الشهر';
+  static const exDate = 'التاريخ';
+  static const exName = 'المصروف';
+  static const exAmount = 'المبلغ';
+  static const exNote = 'ملاحظة';
+  static const exEmpty = 'لسه مفيش مصاريف.';
+  static const exNew = 'مصروف جديد';
+  static const exEdit = 'تعديل مصروف';
+  static const exInfo = 'المصاريف بتطلع من درج الكاش.';
+  static const exNeedName = 'اكتب المصروف على إيه.';
+  static const exNeedAmount = 'اكتب المبلغ.';
+  static const exPay = 'اصرف واطبع';
+  static const exClosed = 'اليوم ده اتقفل. المصروف مش هيتعدل.';
+  static const exFailed = 'المصروف ماتسجلش. جرب تاني.';
+  static const exPrintFailed = 'المصروف اتسجل، بس الإيصال ماتطبعش.';
+
+  // Money: slips (printed on the small paper)
+  static const slipExpense = 'إيصال مصروف';
+  static const slipSalary = 'إيصال صرف مرتب';
+  static const slipName = 'الاسم';
+  static const slipMonth = 'شهر';
+  static const slipPaidBefore = 'اتصرف قبل كده';
+  static const slipAmount = 'المصروف';
+  static const slipSign = 'التوقيع: ................';
+
+  // Money: salaries
+  static String slUnpaid(String month) => 'لسه ماتصرفش من مرتبات $month';
+  static const slMonth = 'الشهر';
+  static const slPrevMonth = 'الشهر اللي فات';
+  static const slNextMonth = 'الشهر الجاي';
+  static const slName = 'الاسم';
+  static const slBase = 'الأساسي';
+  static const slShare = 'النسبة';
+  static const slAdvances = 'السلف';
+  static const slPaid = 'اتصرف';
+  static const slDue = 'الباقي';
+  static const slCarry = 'من الشهور اللي فاتت';
+  static const slPay = 'اصرف واطبع';
+  static const slNoDue = 'مفيش باقي';
+  static String slAsk(String pounds, String name) =>
+      'تصرف $pounds جنيه لـ $name؟';
+  static const slAskText =
+      'المبلغ هيطلع من درج الكاش، وهيتطبع إيصال صرف.';
+  static String slNothing(String name) =>
+      'مفيش مرتب باقي يتصرف لـ $name في الشهر ده.';
+  static const slRefused =
+      'مش هينفع تصرف مرتب الشهر ده. يا لسه ماجاش، يا فيه شهر بعده اتصرف خلاص.';
+  static const slFailed = 'الصرف ماتسجلش. جرب تاني.';
+  static String slDone(String name) => 'اتصرف مرتب $name';
+  static const slPrintFailed = 'المرتب اتصرف، بس الإيصال ماتطبعش.';
+  static const slNoStaff = 'مفيش حد في الفريق لسه.';
+
+  // Money: advances
+  static const adNew = 'سلفة جديدة';
+  static const adWho = 'لمين';
+  static const adAmount = 'المبلغ';
+  static const adNeedAmount = 'اكتب المبلغ.';
+  static const adSaved = 'السلفة اتسجلت وطلعت من الدرج';
+  static const adFailed = 'السلفة ماتسجلتش. جرب تاني.';
+
+  // Money: stock
+  static const skProduct = 'المنتج';
+  static const skQty = 'موجود';
+  static const skMin = 'أقل عدد';
+  static const skBuy = 'بنشتريه';
+  static const skSell = 'بنبيعه';
+  static const skValue = 'قيمته';
+  static const skEdit = 'زوّد أو عدّل';
+  static const skLow = 'محتاج تشتري';
+  static const skNew = 'منتج جديد';
+  static const skName = 'الاسم';
+  static const skCount = 'العدد';
+  static const skAdded = 'وصل كام جديد';
+  static const skBuyPrice = 'بنشتريه بكام';
+  static const skSellPrice = 'بنبيعه بكام';
+  static const skInfo = 'العدد الجديد بيتسجل كمصروف من الدرج.';
+  static const skNeedName = 'اكتب اسم المنتج.';
+  static const skBadNumbers = 'اكتب أرقام بس.';
+  static const skEmpty = 'مفيش منتجات لسه.';
+  static const skSaved = 'المنتج اتحفظ';
+  static const skFailed = 'المنتج ماتحفظش. جرب تاني.';
+
+  // Settings (words as in the mockup)
+  static const seSalon = 'الصالون';
+  static const seName = 'الاسم';
+  static const sePhone = 'التليفون';
+  static const seCapacity = 'كام زبون في الموعد';
+  static const seLogo = 'اللوجو';
+  static const sePickLogo = 'اختار لوجو';
+  static const seRemoveLogo = 'شيل اللوجو';
+  static const seLogoBig = 'اللوجو كبير. اختار صورة أصغر من 300 كيلوبايت.';
+  static const seLogoFailed = 'مقدرتش أفتح الصورة دي.';
+  static const seColors = 'الألوان';
+  static const seThemeNames = ['Signboard', 'Mint', 'Rose', 'Night'];
+  static const seHours = 'ساعات الشغل والمواعيد';
+  static const seOpen = 'يفتح الساعة';
+  static const seClose = 'يقفل الساعة';
+  static const seLength = 'طول الموعد بالدقيقة';
+  static const seHoursHint =
+      'اكتب الساعة من 0 لـ 23 زي 13:00. القفل بعد نص الليل اكتبه زي 1:00.';
+  static String seWindowsCount(int n) => 'عدد المواعيد: $n';
+  static const seDays = 'كام يوم قدام ينفع يتحجز';
+  static const seCash = 'الكاش أول اليوم (بالجنيه)';
+  static const sePickPrinter = 'اختار طابعة';
+  static const seSaved = 'اتحفظ';
+  static const seFailed = 'مقدرتش أحفظ الإعدادات. جرب تاني.';
+  static const seNeedName = 'اكتب اسم الصالون.';
+  static const seBadHours = 'اكتب الساعة زي 13:00.';
+  static const seBadLength = 'طول الموعد لازم يكون رقم أكبر من صفر.';
+  static const seNoWindow =
+      'الساعات دي مش بتعمل ولا موعد. زوّد ساعات الشغل أو قلّل طول الموعد.';
+  static const seBadCapacity = 'عدد الزبائن في الموعد لازم يكون 1 أو أكتر.';
+  static const seBadDays = 'عدد الأيام لازم يكون من 1 لـ 60.';
+  static const seBadCash = 'الكاش لازم يكون رقم.';
+
+  // Settings: services
+  static const svTitle = 'الخدمات والأسعار';
+  static const svNew = 'خدمة جديدة';
+  static const svEditTitle = 'تعديل خدمة';
+  static const svShowApp = 'يظهر في الحجز';
+  static const svShowBot = 'يظهر في البوت';
+  static const svNoPrice = 'من غير سعر';
+  static const svName = 'اسم الخدمة';
+  static const svPrice = 'السعر بالجنيه';
+  static String svPriceTitle(String name) => 'سعر $name';
+  static const svNeedName = 'اكتب اسم الخدمة.';
+  static const svBadPrice = 'اكتب السعر بالأرقام.';
+  static const svFailed = 'الخدمة ماتحفظتش. جرب تاني.';
+
+  // Settings: password
+  static const pwTitle = 'كلمة سر المدير';
+  static const pwOld = 'كلمة السر الحالية';
+  static const pwNew = 'كلمة السر الجديدة';
+  static const pwConfirm = 'اكتب الجديدة تاني';
+  static const pwChange = 'غيّر كلمة السر';
+  static const pwNeedOld = 'اكتب كلمة السر الحالية.';
+  static const pwShort = 'كلمة السر الجديدة لازم تكون 4 حروف على الأقل.';
+  static const pwMismatch = 'الكلمتين مش زي بعض.';
+  static const pwChanged = 'كلمة السر اتغيرت';
+  static const pwFailed = 'كلمة السر ماتغيرتش. جرب تاني.';
+  static const auTitle = 'كلمة السر استخدمت في';
+  static const auEmpty = 'لسه ماحدش استخدمها.';
+  static const auOk = 'نجحت';
+  static const auFail = 'غلط';
 }

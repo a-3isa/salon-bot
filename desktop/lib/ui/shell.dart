@@ -10,8 +10,10 @@ import '../security/admin_lock.dart';
 import '../strings.dart';
 import 'bookings/bookings_screen.dart';
 import 'cuts/cuts_screen.dart';
+import 'money/money_screen.dart';
 import 'pay/pay_screen.dart';
 import 'providers.dart';
+import 'settings/settings_screen.dart';
 import 'staff/staff_screen.dart';
 import 'theme.dart';
 import 'widgets/lock_dialog.dart';
@@ -28,6 +30,7 @@ String _title(_Tab t) => switch (t) {
 
 String? _scopeOf(_Tab t) => switch (t) {
   _Tab.cuts => AdminScope.cuts,
+  _Tab.money => AdminScope.money,
   _Tab.settings => AdminScope.settings,
   _ => null,
 };
@@ -43,10 +46,10 @@ const _allScopes = [
 /// body of the open tab. After [AdminLock.idleMinutes] without use it goes
 /// back to الحجوزات and closes every opened password scope.
 ///
-/// Tabs القصات and the settings page ask for the password to open, and ask
-/// again every time they were left. The tab bodies are placeholders until
-/// their own tasks fill them. The bookings tab is the bookings screen; its
-/// تم button opens the payment screen in place of the tab body.
+/// Tabs القصات and الحسابات and the settings page ask for the password to
+/// open, and ask again every time they were left. The bookings tab is the
+/// bookings screen; its تم button opens the payment screen in place of the
+/// tab body.
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
@@ -129,9 +132,11 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
     final scope = _scopeOf(next);
     if (scope != null) {
-      final action = next == _Tab.cuts
-          ? S.actionOpenCuts
-          : S.actionOpenSettings;
+      final action = switch (next) {
+        _Tab.cuts => S.actionOpenCuts,
+        _Tab.money => S.actionOpenMoney,
+        _ => S.actionOpenSettings,
+      };
       final ok = await askAdmin(context, action: action, scope: scope);
       if (!ok || !mounted) return;
     }
@@ -182,7 +187,16 @@ class _AppShellState extends ConsumerState<AppShell> {
         child: StaffScreen(),
       );
     }
-    return _Placeholder(key: ValueKey('body-${_tab.name}'));
+    if (_tab == _Tab.money) {
+      return const KeyedSubtree(
+        key: ValueKey('body-money'),
+        child: MoneyScreen(),
+      );
+    }
+    return const KeyedSubtree(
+      key: ValueKey('body-settings'),
+      child: SettingsScreen(),
+    );
   }
 
   @override
@@ -338,25 +352,6 @@ class _NavButtonState extends State<_NavButton> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.sign;
-    return Center(
-      child: Text(
-        S.comingSoon,
-        style: TextStyle(
-          fontFamily: SignTheme.display,
-          fontSize: 48,
-          color: t.ink,
         ),
       ),
     );

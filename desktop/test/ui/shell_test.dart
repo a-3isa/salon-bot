@@ -98,9 +98,16 @@ void main() {
           await tester.tap(find.text(S.tabTeam));
           await settleApp(tester);
           expect(_body('team'), findsOneWidget);
+          // الحسابات asks the money password like القصات.
           await tester.tap(find.text(S.tabMoney));
           await settleApp(tester);
+          expect(_dialog, findsOneWidget);
+          expect(_body('money'), findsNothing);
+          await _typeAndSubmit(tester, testPassword);
+          await pumpUntilGone(tester, _dialog);
+          await settleApp(tester);
           expect(_body('money'), findsOneWidget);
+          expect(tester.takeException(), isNull);
           await _openCutsDialog(tester);
           expect(_dialog, findsOneWidget);
           expect(tester.takeException(), isNull);

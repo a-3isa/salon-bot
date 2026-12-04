@@ -15,7 +15,9 @@ import '../printing/receipt_data.dart';
 import '../printing/receipt_printer.dart';
 import '../printing/record_sheet.dart';
 import '../printing/safe_print.dart';
+import '../printing/slip_sheet.dart';
 import '../security/admin_lock.dart';
+import 'settings/logo_picker.dart';
 
 /// The open database. main.dart and tests override it.
 final dbProvider = Provider<AppDb>(
@@ -110,3 +112,15 @@ final receiptRendererProvider =
 /// override it.
 final recordRendererProvider =
     Provider<Future<Uint8List?> Function(RecordData)>((ref) => safeRecordPng);
+
+/// Draws a money slip (expense or salary) as a picture, or null when that
+/// fails. Tests override it.
+final slipRendererProvider = Provider<Future<Uint8List?> Function(SlipData)>(
+  (ref) => safeSlipPng,
+);
+
+/// Lets the person pick a logo file: the bytes, or null when cancelled.
+/// Tests override it so no file window opens.
+final logoPickerProvider = Provider<Future<Uint8List?> Function()>(
+  (ref) => pickLogoFile,
+);
