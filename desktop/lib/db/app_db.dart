@@ -4,6 +4,9 @@ import 'dart:math';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+// ignore: experimental_member_use
+import 'package:drift/remote.dart' show DriftRemoteException;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqlite3/sqlite3.dart' as raw;
 
 import 'key_store.dart';
@@ -139,7 +142,7 @@ class AppDb extends _$AppDb {
         _release();
       }
       // Drift sends what the migration throws as text; give back our types.
-      if (e.runtimeType.toString() == 'DriftRemoteException') {
+      if (e is DriftRemoteException) {
         final text = e.toString();
         if (text.startsWith('WrongTenant(')) {
           final found = RegExp(r'found: (.*)\)$').firstMatch(text)?.group(1);
@@ -158,10 +161,12 @@ class AppDb extends _$AppDb {
 
   /// Called with the step name during first setup. Tests use it to stop
   /// the setup half way, as a power cut would.
+  @visibleForTesting
   static void Function(String step)? debugCreateStep;
 
   /// Awaited between the check and the real open. Tests use it to change
   /// the file in that gap.
+  @visibleForTesting
   static Future<void> Function()? debugAfterPreflight;
 
   static bool _headerIsEncrypted(File file) {
@@ -317,6 +322,49 @@ class AppDb extends _$AppDb {
       _proveEncryption();
       return;
     }
+    try {
+      _check(path, key, tenantId);
+    } on raw.SqliteException catch (e) {
+      // 776 (read-only, rollback needed): a power cut left a hot -journal,
+      // for example while a new file was being switched to WAL mode. A
+      // read-only connection must not undo it, so a writable one does that
+      // first, then the check runs again.
+      if (e.extendedResultCode != 776) rethrow;
+      _undoJournal(path, key);
+      try {
+        _check(path, key, tenantId);
+      } on raw.SqliteException catch (e) {
+        // With a wrong key the playback cannot finish: SQLite says
+        // "malformed" (11) or the journal is still hot (776), not "not a
+        // database" (26). The journal stays in place, so the right key
+        // still gets the file back.
+        if (e.resultCode == 11 || e.extendedResultCode == 776) {
+          throw WrongKey();
+        }
+        rethrow;
+      }
+    }
+  }
+
+  /// Opens the file writable only to let SQLite roll back a hot journal.
+  /// Reading page 1 does it. A wrong key changes nothing: the second check
+  /// then says so.
+  static void _undoJournal(String path, Uint8List key) {
+    final c = raw.sqlite3.open(path, mode: raw.OpenMode.readWrite);
+    try {
+      applyKey(c, key);
+      c.execute('PRAGMA busy_timeout = $_busyTimeoutMs');
+      try {
+        c.select('SELECT count(*) FROM sqlite_master');
+      } on raw.SqliteException catch (e) {
+        if (e.resultCode != 26 && e.resultCode != 11) rethrow;
+      }
+    } finally {
+      c.close();
+    }
+  }
+
+  static void _check(String path, Uint8List key, String tenantId) {
     final c = raw.sqlite3.open(path, mode: raw.OpenMode.readOnly);
     try {
       applyKey(c, key);

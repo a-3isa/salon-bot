@@ -111,6 +111,93 @@ class Seed {
             saleId: 'sa1',
           ),
         );
+    await db
+        .into(db.staffDays)
+        .insert(StaffDaysCompanion.insert(staffId: 'st1', date: '2026-12-03'));
+    await db
+        .into(db.payRules)
+        .insert(
+          PayRulesCompanion.insert(
+            staffId: 'st1',
+            fromDate: '2026-12-01',
+            json: '{}',
+          ),
+        );
+    await db
+        .into(db.products)
+        .insert(
+          ProductsCompanion.insert(
+            id: const Value('pr1'),
+            name: 'gel',
+            buyPrice: 10,
+            sellPrice: 20,
+          ),
+        );
+    await db
+        .into(db.stockMoves)
+        .insert(
+          StockMovesCompanion.insert(
+            productId: 'pr1',
+            qty: 5,
+            reason: 'buy',
+            date: '2026-12-03',
+          ),
+        );
+    await db
+        .into(db.cutHistory)
+        .insert(
+          CutHistoryCompanion.insert(
+            cutId: 'cu1',
+            at: DateTime.utc(2026, 12, 3),
+            reason: 'fix',
+            oldJson: '{}',
+            newJson: '{}',
+          ),
+        );
+    await db
+        .into(db.expenses)
+        .insert(
+          ExpensesCompanion.insert(date: '2026-12-03', name: 'soap', amount: 5),
+        );
+    await db
+        .into(db.advances)
+        .insert(
+          AdvancesCompanion.insert(
+            staffId: 'st1',
+            date: '2026-12-03',
+            amount: 5,
+          ),
+        );
+    await db
+        .into(db.salaryPayments)
+        .insert(
+          SalaryPaymentsCompanion.insert(
+            staffId: 'st1',
+            month: '2026-12',
+            date: '2026-12-03',
+            amount: 5,
+          ),
+        );
+    await db
+        .into(db.dayCloses)
+        .insert(
+          DayClosesCompanion.insert(
+            date: '2026-12-03',
+            at: DateTime.utc(2026, 12, 3),
+            expected: 1,
+            counted: 1,
+            difference: 0,
+          ),
+        );
+    await db
+        .into(db.auditLog)
+        .insert(
+          AuditLogCompanion.insert(
+            at: DateTime.utc(2026, 12, 3),
+            action: 'x',
+            ok: true,
+          ),
+        );
   }
 }
 
@@ -418,18 +505,24 @@ void main() {
       );
     });
 
-    test('DELETE is refused on every table that holds a row', () async {
-      for (final t in db.allTables) {
-        final n = await rowCount(db, t.actualTableName);
-        if (n == 0) continue;
-        await expectLater(
-          db.customStatement('DELETE FROM "${t.actualTableName}"'),
-          failsWith('rows are never deleted'),
-          reason: t.actualTableName,
-        );
-        expect(await rowCount(db, t.actualTableName), n);
-      }
-    });
+    test(
+      'DELETE is refused on every table, and every table has a row',
+      () async {
+        // The tables come from the schema, so a new table cannot be forgotten.
+        expect(db.allTables.length, greaterThanOrEqualTo(20));
+        for (final t in db.allTables) {
+          final name = t.actualTableName;
+          final n = await rowCount(db, name);
+          expect(n, greaterThan(0), reason: 'the seed has no row in $name');
+          await expectLater(
+            db.customStatement('DELETE FROM "$name"'),
+            failsWith('rows are never deleted'),
+            reason: name,
+          );
+          expect(await rowCount(db, name), n, reason: name);
+        }
+      },
+    );
   });
 
   group('plain control', () {
@@ -605,6 +698,78 @@ void main() {
     });
   });
 
+  group('hot journal', () {
+    /// An encrypted file in rollback-journal mode with a hot -journal, as a
+    /// power cut during the first setup leaves it.
+    File hotFile(Uint8List key) {
+      final src = File('${dir.path}/src.db');
+      final c = raw.sqlite3.open(src.path);
+      AppDb.applyKey(c, key);
+      c.execute('CREATE TABLE t (v TEXT)');
+      c.execute("INSERT INTO t VALUES ('committed')");
+      c.execute('PRAGMA cache_size = 1');
+      c.execute('BEGIN');
+      for (var i = 0; i < 300; i++) {
+        c.execute('INSERT INTO t VALUES (?)', ['x' * 1000]);
+      }
+      final hot = File('${dir.path}/hot.db');
+      src.copySync(hot.path);
+      File('${src.path}-journal').copySync('${hot.path}-journal');
+      c.execute('ROLLBACK');
+      c.close();
+      return hot;
+    }
+
+    int committedRows(File f, Uint8List key) {
+      final c = raw.sqlite3.open(f.path);
+      AppDb.applyKey(c, key);
+      final n = c.select('SELECT count(*) AS n FROM t').single['n'] as int;
+      c.close();
+      return n;
+    }
+
+    test('the state is real: a read-only look at it fails with 776', () {
+      final hot = hotFile(testKey());
+      expect(File('${hot.path}-journal').lengthSync(), greaterThan(0));
+      final c = raw.sqlite3.open(hot.path, mode: raw.OpenMode.readOnly);
+      AppDb.applyKey(c, testKey());
+      expect(
+        () => c.select('SELECT count(*) FROM sqlite_master'),
+        throwsA(
+          isA<raw.SqliteException>().having(
+            (e) => e.extendedResultCode,
+            'code',
+            776,
+          ),
+        ),
+      );
+      c.close();
+    });
+
+    test(
+      'a file with a hot -journal opens: the journal is undone first',
+      () async {
+        final hot = hotFile(testKey());
+        final db = await AppDb.open(hot, testKey(), tenantId: 'salon1');
+        await addCustomer(db, ali);
+        await db.close();
+        expect(committedRows(hot, testKey()), 1);
+      },
+    );
+
+    test('a hot -journal with a wrong key is refused and the file still '
+        'opens with the right key', () async {
+      final hot = hotFile(testKey(1));
+      await expectLater(
+        AppDb.open(hot, testKey(2), tenantId: 'salon1'),
+        throwsA(isA<WrongKey>()),
+      );
+      final db = await AppDb.open(hot, testKey(1), tenantId: 'salon1');
+      await db.close();
+      expect(committedRows(hot, testKey(1)), 1);
+    });
+  });
+
   group('cipher and secrets', () {
     test('the schema number is one shared constant', () async {
       final db = AppDb.memory();
@@ -646,21 +811,20 @@ void main() {
       expect(caught.toString(), isNot(contains(hexOf(testKey(2)))));
     });
 
-    test('the cipher is pinned, whatever the library default is', () async {
-      final probe = raw.sqlite3.openInMemory();
-      probe.select("SELECT sqlite3mc_config('default:cipher', 'aes256cbc')");
-      try {
-        final db = await AppDb.open(file, testKey(), tenantId: 't');
-        await addCustomer(db, ali);
-        await db.close();
-      } finally {
-        probe.select("SELECT sqlite3mc_config('default:cipher', 'chacha20')");
-        probe.close();
-      }
+    test('applyKey pins the cipher even when the connection default is '
+        'another one', () async {
       final c = raw.sqlite3.open(file.path);
-      c.execute('PRAGMA key = "x\'${hexOf(testKey())}\'"'); // library default
-      expect(c.select('SELECT count(*) AS n FROM customers').single['n'], 1);
+      // This connection would write aes256cbc without the pin.
+      c.select("SELECT sqlite3mc_config('cipher', 'aes256cbc')");
+      AppDb.applyKey(c, testKey());
+      c.execute('CREATE TABLE t (v TEXT)');
+      c.execute("INSERT INTO t VALUES ('x')");
       c.close();
+      final r = raw.sqlite3.open(file.path);
+      r.execute("PRAGMA cipher = 'chacha20'");
+      r.execute('PRAGMA key = "x\'${hexOf(testKey())}\'"');
+      expect(r.select('SELECT v FROM t').single['v'], 'x');
+      r.close();
     });
 
     test('a file made with the library default cipher still opens', () async {
@@ -715,6 +879,64 @@ void main() {
       expect(await DpapiKeyStore(keys).readOrCreate('salon'), won);
       expect(keys.listSync().whereType<File>().length, 1);
     });
+
+    test('writes at the same moment never lose a key', () async {
+      final first = await DpapiKeyStore(keys).readOrCreate('salon');
+      final path = keys.path;
+      final results = await Future.wait(
+        List.generate(
+          8,
+          (i) => Isolate.run(() async {
+            final store = DpapiKeyStore(Directory(path));
+            final done = <Uint8List>[];
+            for (var j = 0; j < 8; j++) {
+              final k = Uint8List.fromList(List.filled(32, i * 8 + j + 1));
+              await store.write('salon', k);
+              done.add(k);
+            }
+            return done;
+          }),
+        ),
+      );
+      final found = <String>{};
+      for (final f in keys.listSync().whereType<File>()) {
+        final n = f.path.split(RegExp(r'[\\/]')).last;
+        if (n == 'salon.key' || n.contains('.bak')) {
+          found.add(hexOf(DpapiKeyStore.unprotect(f.readAsBytesSync())));
+        }
+      }
+      expect(found, contains(hexOf(first)));
+      for (final done in results) {
+        expect(done.length, 8);
+        for (final k in done) {
+          expect(found, contains(hexOf(k)), reason: 'a written key is gone');
+        }
+      }
+      // No temp files left behind.
+      expect(
+        keys.listSync().map((e) => e.path).where((p) => p.endsWith('.tmp')),
+        isEmpty,
+      );
+    });
+
+    test(
+      'a failed write removes its temp file and keeps the first error',
+      () async {
+        final store = DpapiKeyStore(keys);
+        await store.readOrCreate('salon');
+        // A directory where the key file should be makes the write fail.
+        File('${keys.path}/salon.key').deleteSync();
+        Directory('${keys.path}/salon.key').createSync();
+        await expectLater(
+          store.write('salon', testKey(3)),
+          throwsA(isA<KeyUnreadable>()),
+        );
+        expect(
+          keys.listSync().map((e) => e.path).where((p) => p.endsWith('.tmp')),
+          isEmpty,
+        );
+      },
+    );
 
     test('six isolates creating at once all end with one key', () async {
       final path = keys.path;
