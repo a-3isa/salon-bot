@@ -4,7 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:salon_desk/main.dart' show claimSingleInstance;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:salon_desk/data/settings_repo.dart';
+import 'package:salon_desk/main.dart'
+    show claimSingleInstance, otherProcessWindow;
+import 'package:salon_desk/ui/shell.dart';
+import 'package:salon_desk/ui/providers.dart';
 import 'package:salon_desk/security/admin_lock.dart' show AdminScope;
 import 'package:salon_desk/strings.dart';
 import 'package:salon_desk/ui/theme.dart';
@@ -106,7 +111,7 @@ void main() {
 
   testWidgets('القصات asks for the password; Esc closes the dialog and the '
       'tab does not open', (tester) async {
-    await pumpApp(tester);
+    final h = await pumpApp(tester);
     await _openCutsDialog(tester);
     expect(_dialog, findsOneWidget);
     expect(_body('bookings'), findsOneWidget);
@@ -114,6 +119,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settleApp(tester);
     expect(_dialog, findsNothing);
+    expect(h.lock.isOpen(AdminScope.cuts), isFalse);
     expect(_body('cuts'), findsNothing);
     expect(_body('bookings'), findsOneWidget);
 
@@ -299,4 +305,59 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     expect(find.text('اتحفظ'), findsNothing);
   });
+
+  test('the second copy never picks its own window', () {
+    const mine = 100;
+    expect(otherProcessWindow([(11, 100), (12, 55)], mine), 12);
+    expect(otherProcessWindow([(12, 55), (11, 100)], mine), 12);
+    expect(otherProcessWindow([(11, 100)], mine), isNull);
+    expect(otherProcessWindow([], mine), isNull);
+  });
+
+  for (final theme in _themes) {
+    testWidgets('the focused tab is visibly marked in the $theme theme', (
+      tester,
+    ) async {
+      await pumpApp(tester, theme: theme);
+      final ring = find.byKey(const ValueKey('nav-focus-ring'));
+      for (var i = 0; i < 12 && ring.evaluate().isEmpty; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(ring, findsOneWidget);
+      final box = tester.widget<Container>(ring);
+      final border = (box.decoration! as BoxDecoration).border! as Border;
+      expect(border.top.width, greaterThanOrEqualTo(3));
+      expect(border.top.color, SignTheme.of(theme).tag);
+    });
+  }
+
+  testWidgets('saveSettings changes the theme at once', (tester) async {
+    final h = await pumpApp(tester);
+    Color bg() =>
+        Theme.of(tester.element(find.byType(AppShell))).scaffoldBackgroundColor;
+    expect(bg(), SignTheme.of('signboard').gd);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AppShell)),
+    );
+    await tester.runAsync(() async {
+      final s = await SettingsRepo(h.db).load();
+      s.theme = 'night';
+      await saveSettings(container, s);
+    });
+    await settleApp(tester);
+    expect(bg(), SignTheme.of('night').gd);
+  });
+
+  for (final theme in _themes) {
+    testWidgets('header and tabs fit with large text in the $theme theme', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpApp(tester, size: const Size(1440, 900), theme: theme);
+      expect(find.text(S.tabMoney), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

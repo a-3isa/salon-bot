@@ -24,3 +24,15 @@ final adminLockProvider = Provider<AdminLock>(
 final settingsProvider = FutureProvider<SalonSettings>(
   (ref) => SettingsRepo(ref.watch(dbProvider)).load(),
 );
+
+/// Saves [settings] and reloads [settingsProvider], so the app (theme, salon
+/// name) changes at once. Every screen that saves settings must use this.
+/// Get the container with `ProviderScope.containerOf(context)`.
+Future<void> saveSettings(
+  ProviderContainer container,
+  SalonSettings settings,
+) async {
+  await SettingsRepo(container.read(dbProvider)).save(settings);
+  container.invalidate(settingsProvider);
+  await container.read(settingsProvider.future);
+}

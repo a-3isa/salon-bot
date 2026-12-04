@@ -219,7 +219,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _NavButton extends StatelessWidget {
+class _NavButton extends StatefulWidget {
   const _NavButton({
     required this.label,
     required this.selected,
@@ -231,26 +231,39 @@ class _NavButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_NavButton> createState() => _NavButtonState();
+}
+
+class _NavButtonState extends State<_NavButton> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = context.sign;
-    final fg = selected ? t.ink : t.ht;
+    final fg = widget.selected ? t.ink : t.ht;
     return Semantics(
       button: true,
-      selected: selected,
+      selected: widget.selected,
       excludeSemantics: true,
-      label: label,
+      label: widget.label,
       child: Material(
-        color: selected ? t.gd : Colors.transparent,
+        color: widget.selected ? t.gd : Colors.transparent,
         shape: const RoundedRectangleBorder(),
         child: InkWell(
-          onTap: onTap,
+          onTap: widget.onTap,
+          onFocusChange: (v) => setState(() => _focused = v),
+          focusColor: Colors.transparent,
           hoverColor: fg.withValues(alpha: 0.1),
           child: Container(
+            key: _focused ? const ValueKey('nav-focus-ring') : null,
             constraints: const BoxConstraints(minHeight: 56),
             padding: const EdgeInsets.symmetric(horizontal: 20),
             alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: _focused ? Border.all(color: t.tag, width: 3) : null,
+            ),
             child: Text(
-              label,
+              widget.label,
               style: TextStyle(
                 fontFamily: SignTheme.display,
                 fontSize: 25,
