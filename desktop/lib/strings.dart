@@ -74,6 +74,42 @@ abstract final class S {
   static const sampleProduct = 'شامبو';
   static const sampleMethod = 'كاش';
 
+  // Shell
+  static const tabBookings = 'الحجوزات';
+  static const tabCuts = 'القصات';
+  static const tabTeam = 'الفريق';
+  static const tabMoney = 'الحسابات';
+  static const settings = 'الإعدادات';
+  static const comingSoon = 'الشاشة دي جاية قريب';
+  static const startFailed = 'البرنامج مقدرش يفتح';
+  static const startFailedHint =
+      'اقفل البرنامج وافتحه تاني. لو المشكلة فضلت كلم الدعم.';
+
+  // Password dialog
+  static const adminTitle = 'كلمة سر المدير';
+  static const adminPasswordLabel = 'كلمة السر';
+  static const adminContinue = 'كمّل';
+  static const back = 'رجوع';
+  static const adminError = 'حصل خطأ. جرب تاني.';
+  static const actionOpenCuts = 'تفتح القصات';
+  static const actionOpenSettings = 'تفتح الإعدادات';
+  static String adminWhy(String action) => 'عشان $action.';
+  static String adminWrong(int left) => 'كلمة السر غلط. فاضل ${_tries(left)}.';
+  static String adminLocked(int minutes) =>
+      'مقفول. جرب بعد ${_minutes(minutes)}.';
+
+  static String _tries(int n) => switch (n) {
+    1 => 'محاولة واحدة',
+    2 => 'محاولتين',
+    _ => '$n محاولات',
+  };
+
+  static String _minutes(int n) => switch (n) {
+    1 => 'دقيقة',
+    2 => 'دقيقتين',
+    _ => '$n دقايق',
+  };
+
   // Default services (spec section 10), in this order
   static const defaultServices = <String>[
     'قص الشعر',
