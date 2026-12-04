@@ -39,6 +39,16 @@ abstract final class S {
     'ديسمبر',
   ];
 
+  // Booking errors
+  static const bookNeedName = 'اكتب اسم العميل';
+  static const bookNeedService = 'اختار خدمة واحدة على الأقل';
+  static const bookBadDate = 'التاريخ ده خارج أيام الحجز';
+  static const bookBadWindow = 'الموعد ده مش موجود';
+  static const bookBadBarber = 'الحلاق ده مش موجود';
+  static const bookBadService = 'خدمة مش موجودة';
+  static const bookNotFound = 'الحجز ده مش موجود';
+  static const bookNotOpen = 'الحجز ده اتقفل أو اتلغى';
+
   // Print test page
   static const printTestTitle = 'تجربة الطباعة';
   static const printer = 'الطابعة';
