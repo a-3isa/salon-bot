@@ -183,4 +183,58 @@ abstract final class S {
       '$barber $window: $n من $cap. $bookOverHint';
   static String bookFreeN(int n) => '$n فاضي';
   static String bookOverN(int n) => 'زيادة $n';
+
+  // Payment screen (words as in the mockup)
+  static const payNewSale = 'قصة جديدة';
+  static String payTitle(String name) => 'حساب $name';
+  static const payAddService = 'خدمة';
+  static const payAddProduct = 'منتج';
+  static const payDiscount = 'خصم';
+  static const payProductTag = 'منتج';
+  static const payEmptyCart = 'ضيف خدمة أو منتج.';
+  static String payRemove(String name) => 'شيل $name';
+  static const payNeeded = 'المطلوب';
+  static const payGiven = 'دفع كام';
+  static const payChange = 'الباقي للعميل';
+  static String payShort(String pounds) => 'ناقص $pounds $rcPound';
+  static String payPounds(String pounds) => '$pounds $rcPound';
+  static const payConfirm = 'تم واطبع الإيصال';
+  static const payConfirmNoReceipt = 'تم من غير إيصال';
+  static String payDoneNoReceipt(String number) => 'تم. إيصال $number';
+  static const payPickService = 'ضيف خدمة';
+  static const payPickProduct = 'ضيف منتج';
+  static const payNoServices = 'مفيش خدمات. ضيف خدمة من الإعدادات.';
+  static const payNoProducts = 'مفيش منتجات.';
+  static const payNoBarbers = bookNoBarbers;
+  static const actionDiscount = 'تعمل خصم';
+  static const discountTitle = 'خصم';
+  static const discountLabel = 'الخصم بالجنيه';
+  static String discountRange(String max) => 'اكتب رقم من 0 إلى $max';
+  static const payDiscountReset = 'الخصم اتشال عشان الفاتورة اتغيرت';
+  static const payBookingClosed =
+      'الحجز ده اتدفع قبل كده أو اتلغى. مش هينفع تدفعه تاني.';
+  static const payNoPrice =
+      'فيه خدمة ملهاش سعر. حط سعرها من الإعدادات الأول.';
+  static const payLoadFailed = 'مقدرتش أفتح الحساب. جرب تاني.';
+  static const payBadGiven = 'اكتب المبلغ بالأرقام';
+
+  // Why a payment was refused
+  static const payFailed = 'الدفع ماتسجلش. جرب تاني.';
+  static const payEmptyCartRefused = 'ضيف خدمة أو منتج الأول.';
+  static const payBadItem = 'فيه صنف في الفاتورة مش مظبوط.';
+  static const payBadPrice = 'فيه سعر مش مظبوط.';
+  static const payMissingBarber = 'اختار الحلاق لكل خدمة.';
+  static const payBadDiscount = 'الخصم لازم يكون من 0 لحد الإجمالي.';
+  static const payBadMethod = 'طريقة الدفع مش مظبوطة.';
+  static const payGivenTooLow = 'المبلغ أقل من المطلوب.';
+
+  // Receipt window
+  static const rvPrint = 'اطبع';
+  static const rvPrintAgain = 'اطبع تاني';
+  static const rvClose = 'قفل';
+  static const rvPrinting = 'بيطبع الإيصال...';
+  static const rvLoadFailed = 'مقدرتش أفتح الإيصال.';
+  static const payPrintFailed = 'الإيصال ماتطبعش. القصة اتحفظت.';
+  static const payClockWentBack =
+      'ساعة الجهاز رجعت لورا. اظبط الساعة عشان الوقت يطلع صح.';
 }

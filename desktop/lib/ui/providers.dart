@@ -1,11 +1,17 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/clock.dart';
 import '../data/booking_repo.dart';
 import '../data/catalog_repo.dart';
+import '../data/sale_repo.dart';
 import '../data/settings_repo.dart';
 import '../data/staff_repo.dart';
 import '../db/app_db.dart';
+import '../printing/receipt_data.dart';
+import '../printing/receipt_printer.dart';
+import '../printing/safe_print.dart';
 import '../security/admin_lock.dart';
 
 /// The open database. main.dart and tests override it.
@@ -58,3 +64,23 @@ final bookingRepoProvider = Provider<BookingRepo>(
 final catalogRepoProvider = Provider<CatalogRepo>(
   (ref) => CatalogRepo(ref.watch(dbProvider), ref.watch(clockProvider)),
 );
+
+/// Payments and receipts.
+final saleRepoProvider = Provider<SaleRepo>(
+  (ref) => SaleRepo(
+    ref.watch(dbProvider),
+    ref.watch(clockProvider),
+    ref.watch(staffRepoProvider),
+  ),
+);
+
+/// The printer. Tests override it with a fake so nothing reaches a real one.
+final receiptPrinterProvider = Provider<ReceiptPrinter>(
+  (ref) => WindowsReceiptPrinter(),
+);
+
+/// Draws a receipt as a picture, or null when that fails. Tests override it.
+final receiptRendererProvider =
+    Provider<Future<Uint8List?> Function(ReceiptData)>(
+      (ref) => safeReceiptPng,
+    );

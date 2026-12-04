@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../db/app_db.dart' hide PayRule;
 import '../security/admin_lock.dart';
 import '../strings.dart';
+import 'bookings/bookings_screen.dart';
+import 'pay/pay_screen.dart';
 import 'providers.dart';
 import 'theme.dart';
 import 'widgets/lock_dialog.dart';
@@ -40,7 +43,8 @@ const _allScopes = [
 ///
 /// Tabs القصات and the settings page ask for the password to open, and ask
 /// again every time they were left. The tab bodies are placeholders until
-/// their own tasks fill them.
+/// their own tasks fill them. The bookings tab is the bookings screen; its
+/// تم button opens the payment screen in place of the tab body.
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
@@ -50,6 +54,11 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   _Tab _tab = _Tab.bookings;
+
+  /// True while the payment screen replaces the body. [_payBooking] is the
+  /// booking being paid (null for a walk-in sale).
+  bool _paying = false;
+  Booking? _payBooking;
   late DateTime _lastUse;
   Timer? _idleTimer;
 
@@ -105,8 +114,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (_tab != _Tab.bookings) setState(() => _tab = _Tab.bookings);
   }
 
+  void _closePay() {
+    if (_paying) setState(() => _paying = false);
+  }
+
   Future<void> _select(_Tab next) async {
-    if (next == _tab) return;
+    if (next == _tab) {
+      // The open tab button also leaves the payment screen.
+      _closePay();
+      return;
+    }
     final scope = _scopeOf(next);
     if (scope != null) {
       final action = next == _Tab.cuts
@@ -118,7 +135,32 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Leaving a locked screen closes it: coming back asks again.
     final left = _scopeOf(_tab);
     if (left != null) ref.read(adminLockProvider).close(left);
-    setState(() => _tab = next);
+    setState(() {
+      _tab = next;
+      _paying = false;
+    });
+  }
+
+  Widget _body() {
+    if (_paying) {
+      return PayScreen(
+        key: ValueKey('payscreen-${_payBooking?.id ?? 'new'}'),
+        booking: _payBooking,
+        onClose: _closePay,
+      );
+    }
+    if (_tab == _Tab.bookings) {
+      return KeyedSubtree(
+        key: const ValueKey('body-bookings'),
+        child: BookingsScreen(
+          onPay: (b) => setState(() {
+            _payBooking = b;
+            _paying = true;
+          }),
+        ),
+      );
+    }
+    return _Placeholder(key: ValueKey('body-${_tab.name}'));
   }
 
   @override
@@ -137,7 +179,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           Expanded(
             child: ColoredBox(
               color: t.pa,
-              child: _Placeholder(key: ValueKey('body-${_tab.name}')),
+              child: _body(),
             ),
           ),
         ],
