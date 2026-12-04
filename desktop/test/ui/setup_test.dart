@@ -72,6 +72,14 @@ Future<void> _flushToast(WidgetTester tester) =>
 
 FakeClock _clock() => FakeClock(DateTime.utc(2026, 12, 4, 10));
 
+/// The folders a backup may not go in, as the tests see them: the two AppData
+/// folders and the data folder of a made-up user.
+const _fakeRoots = [
+  r'C:\Users\fake\AppData\Local',
+  r'C:\Users\fake\AppData\Roaming',
+  r'C:\Users\fake\SalonDesk',
+];
+
 /// What [_start] built.
 class _Env {
   _Env(this.db, this.clock, this.printer, this.backup);
@@ -129,6 +137,9 @@ Future<_Env> _start(
         appExitProvider.overrideWithValue(() => env.backup.exits++),
         logoPickerProvider.overrideWithValue(() async => logo?.call() ?? _png),
         folderPickerProvider.overrideWithValue(() async => folder?.call()),
+        // The real AppData is never looked at; the temp folders of the tests
+        // are under it.
+        backupForbiddenRootsProvider.overrideWithValue(_fakeRoots),
         licenseProvider.overrideWithValue(license),
         machineIdProvider.overrideWithValue(_pc),
         ...overrides,
@@ -775,6 +786,44 @@ void main() {
         expect(s.backupFolder, backup.path);
         expect(s.openMinute, 720);
         expect(s.edition, 'offline');
+      },
+    );
+
+    testWidgets(
+      'the backup folder may not be in AppData or in the data folder: each '
+      'is refused with a message and nothing is saved, any case or slash',
+      (tester) async {
+        final database = AppDb.memory();
+        addTearDown(() => tester.runAsync(database.close));
+        await tester.runAsync(
+          () => writeSetupStep(database, SetupStep.backup),
+        );
+        final e = await _start(tester, db: database);
+        expect(_key('setup-step-backup'), findsOneWidget);
+        final refused = [
+          ..._fakeRoots,
+          r'C:\Users\fake\AppData\Local\Backups',
+          r'c:\users\FAKE\appdata\roaming\x\y',
+          'C:/Users/fake/SalonDesk/',
+          r'C:\Users\fake\SalonDesk\..\SalonDesk\nsx',
+        ];
+        for (final path in refused) {
+          await _type(tester, 'su-folder', path);
+          await _tap(tester, _key('setup-next'));
+          expect(
+            find.text(S.suFolderInsideApp),
+            findsOneWidget,
+            reason: path,
+          );
+          expect(await _marker(tester, e.db), 'backup', reason: path);
+          expect((await _settings(tester, e.db)).backupFolder, '');
+        }
+        // A folder elsewhere is fine.
+        await _type(tester, 'su-folder', backup.path);
+        await _tap(tester, _key('setup-next'));
+        await _flushToast(tester);
+        expect(find.text(S.suFolderInsideApp), findsNothing);
+        expect((await _settings(tester, e.db)).backupFolder, backup.path);
       },
     );
 

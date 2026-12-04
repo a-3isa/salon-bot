@@ -17,6 +17,23 @@ and keeps the old ones.
 All data is in one encrypted file on the PC. The key is locked to that Windows
 user by Windows itself.
 
+## Where the data is
+
+In the user's profile folder: `C:\Users\<name>\SalonDesk` (the database
+`salon.db`, the key file and `license.json`). It is deliberately NOT under
+`AppData`: Microsoft says a packaged (msix) program has its new files under
+`AppData\Local` and `AppData\Roaming` redirected into a private space that
+Windows removes when the program is uninstalled
+(learn.microsoft.com, "Understanding how packaged desktop apps run on
+Windows"). Files elsewhere, like the profile folder, are written for real.
+Backups must go somewhere else: the setup refuses a backup folder inside
+`AppData` or inside `SalonDesk`. Use a USB stick or another drive.
+
+Development builds before the first release kept their data in
+`%LOCALAPPDATA%\SalonDesk`. That data is NOT carried over and not touched: a
+new build starts in the new folder and shows the license screen, as on a new
+PC. Restore a backup if old test data is needed.
+
 ## Build the app
 
 You need Flutter and Visual Studio with the "Desktop development with C++"
@@ -138,10 +155,9 @@ customer forgets it:
    a backup folder is set up. Check that a new `.sbk` file appeared.
 4. The app refuses a data file made by a NEWER version than itself, and says
    so. Never install an older version over a newer one.
-5. Never uninstall to update. The data is in `%LOCALAPPDATA%\SalonDesk`. For
-   an installed (msix) program Windows may keep that folder inside the
-   program's own space and delete it on uninstall. This is not checked yet:
-   see step 5 of the by-hand list below.
+5. The data is in `C:\Users\<name>\SalonDesk`, outside the program's own
+   space, so an uninstall, Repair or Reset of the app should not remove it
+   (see "Where the data is"). Check this by hand once: step 1 below.
 
 **Note for the first change of the database layout (schema 2):** the backup of
 an update currently runs after the database has opened. A migration that
@@ -156,38 +172,41 @@ one. The automatic checks (`flutter test`, `flutter analyze` and
 `flutter test integration_test -d windows`) already pass; they do not replace
 these.
 
-1. Build the installer as above, signed with your certificate.
-2. Install it on a clean test PC (certificate trusted first). The app starts.
-3. Go through setup, enter some data: 2 barbers, 3 bookings, 3 payments (cash,
-   card, one with a discount), make a backup.
-4. Build a newer version (raise the version numbers) and install it over the
+1. Data survives removal (do this first). Build the installer as above,
+   signed with your certificate. Install it on a clean test PC (certificate
+   trusted first). Start it, give the license, finish setup and make one
+   booking. Then in Windows Settings, Apps, find the app, Advanced options:
+   press Repair, then Reset, then uninstall it, then install it again. After
+   each of these: `C:\Users\<name>\SalonDesk\salon.db` is still there, and
+   the app opens with the booking in it. If any of these loses data, stop and
+   tell the developer before any customer install.
+2. Enter more data: 2 barbers, 3 bookings, 3 payments (cash, card, one with a
+   discount), make a backup. The backup folder must be a USB stick or another
+   drive; try a folder inside `AppData` and check the setup refuses it.
+3. Build a newer version (raise the version numbers) and install it over the
    old one. Check: the app starts, all the data is still there, and a new
    `.sbk` backup file was made first.
-5. Try to install the old version over the newer one. Windows should refuse. If
+4. Try to install the old version over the newer one. Windows should refuse. If
    it does not, the app must show the "newer file" message and not change data.
-6. Take a screenshot of every screen at the small and the large window size
+5. Take a screenshot of every screen at the small and the large window size
    (1366 by 768 and 1920 by 1080) and compare each with `mockup/index.html`:
    bookings, pay, cuts list, money, staff, settings, setup, license, lock,
    forgotten password, backup, receipt. Note every difference and fix it.
-7. Turn the internet off (unplug or airplane mode). Make a booking, take a
+6. Turn the internet off (unplug or airplane mode). Make a booking, take a
    payment, change the admin password with a reset code. All must work.
-8. Print a receipt, a day slip, a salary slip and the test page on the real 80
+7. Print a receipt, a day slip, a salary slip and the test page on the real 80
    mm printer. Check the Arabic is the right way round, not cut at the sides,
    and the paper cuts where it should.
-9. Restore a backup on a second PC with the recovery code. The data must match.
-10. Uninstall the app on the test PC (after a backup), install again and see if
-    the data is still there. Find where `salon.db` really is (under
-    `%LOCALAPPDATA%\SalonDesk` or under `%LOCALAPPDATA%\Packages`). If it is
-    removed with the app, tell the developer before any customer install.
+8. Restore a backup on a second PC with the recovery code. The data must match.
 
 ## Needed from the owner
 
 | What | Why | State |
 |---|---|---|
-| Product name | Shown in the installer and the window; `display_name` and `identity_name` in `pubspec.yaml` | Needs the owner's product name ("Salon Desk" is a placeholder) |
+| Product name | Shown in the installer and the window; `display_name` and `identity_name` in `pubspec.yaml` | Needs the owner's product name ("Salon Desk" is a placeholder). Decide before the first customer install: changing `identity_name` later makes a different app with no upgrade path |
 | Publisher name | `publisher_display_name` in `pubspec.yaml` | Needs the owner's name |
 | Signing certificate (`.pfx`) | Signs the installer. A self-made one works, since you do every setup | Needs the owner |
-| Real 80 mm printer | The by-hand printer check (step 8 above) | Needs the owner |
+| Real 80 mm printer | The by-hand printer check (step 7 above) | Needs the owner |
 | Real license key | Run `make_keys` once and paste the public key into `lib/security/public_key.dart` | Needs the owner |
 
 ## For developers

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backup/backup_service.dart' show dbKeyName;
+import 'core/app_paths.dart';
 import 'data/settings_repo.dart';
 import 'db/app_db.dart';
 import 'db/key_store.dart';
@@ -143,29 +144,19 @@ Future<void> main() async {
   final Directory folder;
   try {
     pc = machineId();
-    folder = _appFolder();
+    folder = appFolder();
   } catch (e) {
     runApp(StartFailed(error: e));
     return;
   }
   runApp(
     LicenseGate(
-      licenseFile: File(
-        '${folder.path}${Platform.pathSeparator}$licenseFileName',
-      ),
+      licenseFile: AppFiles(folder).license,
       machineId: pc,
       openApp: (license) => _openApp(folder, license, pc),
       failed: (e) => StartFailed(error: e),
     ),
   );
-}
-
-/// The folder of the app's files (database, key, license).
-Directory _appFolder() {
-  final base = Platform.environment['LOCALAPPDATA'] ?? Directory.current.path;
-  final folder = Directory('$base${Platform.pathSeparator}SalonDesk');
-  folder.createSync(recursive: true);
-  return folder;
 }
 
 /// Opens the salon's database for the licensed [license] and builds the app.
@@ -175,7 +166,7 @@ Future<Widget> _openApp(Directory folder, License license, String pc) async {
   final keys = DpapiKeyStore(folder);
   final key = await keys.readOrCreate(dbKeyName);
   final db = await AppDb.open(
-    File('${folder.path}${Platform.pathSeparator}salon.db'),
+    AppFiles(folder).database,
     key,
     tenantId: license.tenantId,
   );

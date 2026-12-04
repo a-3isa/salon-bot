@@ -266,17 +266,23 @@ void main() {
     final listed = await (db!.select(
       db!.services,
     )..orderBy([(s) => OrderingTerm.asc(s.sort)])).get();
-    Future<String> price(int index, int piastres) async {
-      final s = listed[index];
+    // Looked up by NAME, so a change of the seed order can never price the
+    // wrong service.
+    Future<String> price(String name, int piastres) async {
+      final s = listed.singleWhere((x) => x.name == name);
       await r.catalog.saveService(
         s.copyWith(price: Value(piastres), showInApp: true),
       );
       return s.id;
     }
 
-    final haircut = await price(0, 15000);
-    final beard = await price(1, 8000);
-    final steam = await price(3, 5000);
+    final haircut = await price(S.defaultServices[0], 15000);
+    final beard = await price(S.defaultServices[1], 8000);
+    final steam = await price(S.defaultServices[3], 5000);
+    // The names are what the test thinks they are.
+    expect(S.defaultServices[0], 'قص الشعر');
+    expect(S.defaultServices[1], 'قص اللحية');
+    expect(S.defaultServices[3], 'بخار');
 
     final lock = AdminLock(db!, clock);
     await lock.setPassword(password);
@@ -830,6 +836,30 @@ void main() {
     expect(close.expected, 50700);
     expect(close.counted, 50500);
     expect(close.difference, -200); // 50500 - 50700
+    // Closing writes a row and changes no money: the drawer and the totals of
+    // the 7th are exactly what they were a moment before.
+    await expectDrawer(
+      r,
+      day1,
+      'after closing',
+      cash: 32000,
+      expenses: 4500,
+      advances: 20000,
+      salaries: 56800,
+      expected: 50700,
+    );
+    // 5 cuts (A 2, K 1, M 2); income 32000 + 15000 + 20000 = 67000;
+    // shares 12800 + 7500 + 0 = 20300; salon 67000 - 20300 = 46700.
+    await expectTotals(
+      r,
+      'after closing',
+      from: day1,
+      to: day1,
+      count: 5,
+      income: 67000,
+      shares: 20300,
+      salon: 46700,
+    );
 
     // ---- 10. the next work day starts at 6:00 sharp ----------------------
     // Sale 5: M, haircut 15000, wallet, exact, at 06:00 on the 8th.
@@ -980,6 +1010,12 @@ void main() {
         reason: why,
       );
       expect(await countOf(x.db.select(x.db.dayCloses).get()), 1, reason: why);
+      // The stored close: counted 50500 against expected 50700 is 200 short.
+      final closes = await x.db.select(x.db.dayCloses).get();
+      expect(closes.single.date, day1, reason: why);
+      expect(closes.single.expected, 50700, reason: why);
+      expect(closes.single.counted, 50500, reason: why);
+      expect(closes.single.difference, -200, reason: why); // 50500 - 50700
       expect(await countOf(x.db.select(x.db.bookings).get()), 3, reason: why);
       expect(await paymentRows(x.db), [
         '$day1 cash 15000',

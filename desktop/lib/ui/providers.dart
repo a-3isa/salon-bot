@@ -6,6 +6,7 @@ import 'package:cryptography/cryptography.dart' show SimplePublicKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../backup/backup_service.dart';
+import '../core/app_paths.dart';
 import '../core/clock.dart';
 import '../data/booking_repo.dart';
 import '../data/catalog_repo.dart';
@@ -172,6 +173,12 @@ final logoPickerProvider = Provider<Future<Uint8List?> Function()>(
 /// override it so no folder window opens.
 final folderPickerProvider = Provider<Future<String?> Function()>(
   (ref) => pickFolder,
+);
+
+/// Folders a backup folder must not be in (see [backupForbiddenRoots]).
+/// Tests override it so the real profile is never looked at.
+final backupForbiddenRootsProvider = Provider<List<String>>(
+  (ref) => backupForbiddenRoots(Platform.environment),
 );
 
 /// Where first-run setup stands. After a step is saved call

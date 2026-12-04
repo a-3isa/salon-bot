@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../backup/backup_service.dart' show recoverySavedSettingKey;
+import '../../core/app_paths.dart' show isInsideAny;
 import '../../data/settings_repo.dart';
 import '../../data/setup_state.dart';
 import '../../db/app_db.dart' show StaffData;
@@ -1118,7 +1119,9 @@ class _BackupStepState extends ConsumerState<_BackupStep> with _StepRunner {
     final container = ProviderScope.containerOf(context);
     final db = ref.read(dbProvider);
     final then = widget.onNext;
+    final forbidden = ref.read(backupForbiddenRootsProvider);
     await advance(() async {
+      if (isInsideAny(path, forbidden)) return S.suFolderInsideApp;
       if (!await Directory(path).exists()) return S.suBadFolder;
       final s = await SettingsRepo(db).load();
       s.backupFolder = path;

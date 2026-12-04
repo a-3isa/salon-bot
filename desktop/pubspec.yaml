@@ -60,6 +60,8 @@ msix_config:
   display_name: Salon Desk
   # Shown as the publisher in the installer. Needs the owner's name.
   publisher_display_name: OWNER NAME HERE
+  # Decide before the first customer install: changing this later makes a
+  # different app to Windows, with no upgrade path from the old one.
   identity_name: SalonDesk.Offline
   msix_version: 0.1.0.0
   languages: ar

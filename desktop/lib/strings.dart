@@ -665,6 +665,9 @@ abstract final class S {
   static const suPickFolder = 'اختار فولدر';
   static const suNeedFolder = 'اختار فولدر للنسخ الاحتياطي.';
   static const suBadFolder = 'الفولدر ده مش موجود.';
+  static const suFolderInsideApp =
+      'الفولدر ده جوه فولدرات البرنامج (AppData أو فولدر البيانات). '
+      'ممكن يتمسح مع البرنامج. اختار فولدر تاني أو فلاشة.';
 
   // Backup and restore
   static const bkTitle = 'النسخ الاحتياطي';
