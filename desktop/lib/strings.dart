@@ -57,4 +57,16 @@ abstract final class S {
   static const sampleBarber = 'أحمد';
   static const sampleProduct = 'شامبو';
   static const sampleMethod = 'كاش';
+
+  // Default services (spec section 10), in this order
+  static const defaultServices = <String>[
+    'قص الشعر',
+    'قص اللحية',
+    'خيط wax',
+    'بخار',
+    'تنظيف البشرة',
+    'ماسك',
+    'سشوار',
+    'ماسك للشعر',
+  ];
 }
