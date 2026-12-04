@@ -639,6 +639,8 @@ abstract final class S {
   static const liBroken = 'الترخيص ده بايظ أو اتغير.';
   static const liReadFailed = 'مقدرتش أفتح الملف ده.';
   static const liNeedText = 'اختار الملف أو الصق الترخيص الأول.';
+  static const liWrongSalon = 'الترخيص ده لصالون تاني';
+  static const liWrongSalonHint = 'ركّب الترخيص الصح بتاع صالونك.';
   static const liSaveFailed = 'مقدرتش أحفظ الترخيص. جرب تاني.';
 
   // First-run setup
@@ -668,7 +670,8 @@ abstract final class S {
   static const rsForgot = 'نسيت كلمة السر';
   static const rsTitle = 'كلمة سر جديدة';
   static const rsHint =
-      'ابعت رقم الطلب ده للدعم وهيبعتلك كود. الكود بيشتغل مرة واحدة بس.';
+      'ابعت رقم الطلب ده للدعم وهيبعتلك كود. الكود بيشتغل مرة واحدة بس. '
+      'خلي الشاشة دي مفتوحة لحد ما الكود يوصل.';
   static const rsChallenge = 'رقم الطلب';
   static const rsCode = 'الكود';
   static const rsRefused = 'الكود ده مش مقبول. اتأكد منه وجرب تاني.';

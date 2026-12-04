@@ -9,10 +9,9 @@ import 'data/settings_repo.dart';
 import 'db/app_db.dart';
 import 'db/key_store.dart';
 import 'security/license.dart';
-import 'strings.dart';
 import 'ui/app.dart';
 import 'ui/setup/license_screen.dart';
-import 'ui/theme.dart';
+import 'ui/start_failed.dart';
 
 /// Name of the Windows mutex that lets only one app window run.
 const _instanceMutexName = r'Local\SalonDesk.SingleInstance';
@@ -145,7 +144,7 @@ Future<void> main() async {
     pc = machineId();
     folder = _appFolder();
   } catch (e) {
-    runApp(_StartFailed(error: e));
+    runApp(StartFailed(error: e));
     return;
   }
   runApp(
@@ -155,7 +154,7 @@ Future<void> main() async {
       ),
       machineId: pc,
       openApp: (license) => _openApp(folder, license, pc),
-      failed: (e) => _StartFailed(error: e),
+      failed: (e) => StartFailed(error: e),
     ),
   );
 }
@@ -187,45 +186,4 @@ Future<Widget> _openApp(Directory folder, License license, String pc) async {
     ],
     child: const SalonApp(),
   );
-}
-
-/// Shown when the database cannot be opened. It never touches the data.
-class _StartFailed extends StatelessWidget {
-  const _StartFailed({required this.error});
-
-  final Object error;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = SignTheme.of('signboard');
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: t.toThemeData(),
-      builder: (context, child) =>
-          Directionality(textDirection: TextDirection.rtl, child: child!),
-      home: Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                S.startFailed,
-                style: TextStyle(
-                  fontFamily: SignTheme.display,
-                  fontSize: 48,
-                  color: t.ink,
-                ),
-              ),
-              Text(S.startFailedHint),
-              Text(
-                '$error',
-                textDirection: TextDirection.ltr,
-                style: TextStyle(color: t.ink, fontSize: 14),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

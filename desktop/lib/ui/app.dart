@@ -5,6 +5,7 @@ import '../strings.dart';
 import 'providers.dart';
 import 'setup/setup_flow.dart';
 import 'shell.dart';
+import 'start_failed.dart';
 import 'theme.dart';
 
 export 'providers.dart';
@@ -19,7 +20,12 @@ class SalonApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = ref.watch(settingsProvider).value?.theme ?? 'signboard';
-    final setup = ref.watch(setupStateProvider).value;
+    final setupAsync = ref.watch(setupStateProvider);
+    // The setup state could not be read: say so, never an empty window.
+    if (setupAsync.hasError && !setupAsync.hasValue) {
+      return StartFailed(error: setupAsync.error!);
+    }
+    final setup = setupAsync.value;
     return MaterialApp(
       title: S.appName,
       debugShowCheckedModeBanner: false,

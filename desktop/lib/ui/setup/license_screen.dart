@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../db/app_db.dart' show WrongTenant;
 import '../../security/license.dart';
 import '../../strings.dart';
 import '../money/money_widgets.dart';
@@ -24,6 +25,14 @@ Future<String?> pickLicenseText() async {
   if (bytes.length > 64 * 1024) return '';
   return utf8.decode(bytes);
 }
+
+/// The words for a license that did not pass the check.
+String licenseMessage(LicenseCheck c) => switch (c) {
+  LicenseCheck.missing => S.liMissing,
+  LicenseCheck.wrongPc => S.liWrongPc,
+  LicenseCheck.broken => S.liBroken,
+  LicenseCheck.ok => '',
+};
 
 /// The first thing the app runs: the license check.
 ///
@@ -71,7 +80,9 @@ class LicenseGate extends StatefulWidget {
 
 class _LicenseGateState extends State<LicenseGate> {
   Widget? _app;
-  LicenseCheck? _check;
+
+  /// Why the license screen shows (null while the file is still checked).
+  String? _message;
 
   @override
   void initState() {
@@ -87,49 +98,59 @@ class _LicenseGateState extends State<LicenseGate> {
     );
     if (!mounted) return;
     final license = r.license;
-    if (license != null) return _open(license);
-    setState(() => _check = r.check);
+    if (license != null) {
+      final why = await _open(license);
+      if (why != null && mounted) setState(() => _message = why);
+      return;
+    }
+    setState(() => _message = licenseMessage(r.check));
   }
 
-  Future<void> _open(License license) async {
+  /// Builds the app for [license]. Returns null when it opened, or the words
+  /// for the license screen when the database belongs to another salon than
+  /// the license (nothing was changed: a right license can still be put in).
+  Future<String?> _open(License license) async {
     Widget app;
     try {
       app = await widget.openApp(license);
+    } on WrongTenant {
+      return '${S.liWrongSalon}\n${S.liWrongSalonHint}';
     } catch (e) {
       app = widget.failed(e);
     }
-    if (!mounted) return;
+    if (!mounted) return null;
     setState(() => _app = app);
+    return null;
   }
 
   /// Checks [text] and, only when it is good, puts it in place and opens the
-  /// app. Returns the check so the screen can say why not.
-  Future<LicenseCheck> _install(String text) async {
+  /// app. Returns the words for the screen when it did not open (null when
+  /// it did).
+  Future<String?> _install(String text) async {
     final r = await installLicenseText(
       text,
       widget.licenseFile,
       widget.machineId,
       publicKey: widget.publicKey,
     );
-    if (r != LicenseCheck.ok) return r;
+    if (r != LicenseCheck.ok) return licenseMessage(r);
     final again = await inspectLicense(
       widget.licenseFile,
       widget.machineId,
       publicKey: widget.publicKey,
     );
     final license = again.license;
-    if (license == null) return LicenseCheck.broken;
-    _open(license);
-    return LicenseCheck.ok;
+    if (license == null) return S.liBroken;
+    return _open(license);
   }
 
   @override
   Widget build(BuildContext context) {
     final app = _app;
     if (app != null) return app;
-    final check = _check;
+    final message = _message;
     // Still checking the file: nothing to show yet.
-    if (check == null) return const SizedBox.shrink();
+    if (message == null) return const SizedBox.shrink();
     final t = SignTheme.of(widget.theme);
     return MaterialApp(
       title: S.appName,
@@ -139,7 +160,7 @@ class _LicenseGateState extends State<LicenseGate> {
           Directionality(textDirection: TextDirection.rtl, child: child!),
       home: LicenseScreen(
         machineId: widget.machineId,
-        first: check,
+        first: message,
         pickText: widget.pickText,
         onInstall: _install,
       ),
@@ -160,10 +181,14 @@ class LicenseScreen extends StatefulWidget {
 
   final String machineId;
 
-  /// Why the screen is shown (no license, another PC's, or a broken one).
-  final LicenseCheck first;
+  /// Why the screen is shown (no license, another PC's, a broken one, or one
+  /// of another salon).
+  final String first;
   final Future<String?> Function() pickText;
-  final Future<LicenseCheck> Function(String text) onInstall;
+
+  /// Tries the license [text]: null when it was taken and the app opens,
+  /// otherwise the words to show.
+  final Future<String?> Function(String text) onInstall;
 
   @override
   State<LicenseScreen> createState() => _LicenseScreenState();
@@ -171,7 +196,7 @@ class LicenseScreen extends StatefulWidget {
 
 class _LicenseScreenState extends State<LicenseScreen> {
   final _paste = TextEditingController();
-  late String _message = _words(widget.first);
+  late String _message = widget.first;
   bool _copied = false;
 
   /// Set before the first await of a pick or an install.
@@ -182,13 +207,6 @@ class _LicenseScreenState extends State<LicenseScreen> {
     _paste.dispose();
     super.dispose();
   }
-
-  String _words(LicenseCheck c) => switch (c) {
-    LicenseCheck.missing => S.liMissing,
-    LicenseCheck.wrongPc => S.liWrongPc,
-    LicenseCheck.broken => S.liBroken,
-    LicenseCheck.ok => '',
-  };
 
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.machineId));
@@ -233,7 +251,7 @@ class _LicenseScreenState extends State<LicenseScreen> {
     final install = widget.onInstall;
     var message = S.liSaveFailed;
     try {
-      message = _words(await install(text));
+      message = await install(text) ?? '';
     } catch (_) {}
     if (!mounted) return;
     setState(() {

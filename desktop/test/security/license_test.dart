@@ -274,6 +274,16 @@ void main() {
     );
 
     test(
+      'make_license usage warns that a new tenant will not open old data',
+      () async {
+        final err = StringBuffer();
+        expect(await make_license.makeLicense([], StringBuffer(), err), 2);
+        expect(err.toString(), contains('new tenant id'));
+        expect(err.toString(), contains('will not open the old database'));
+      },
+    );
+
+    test(
       'a license made by make_license is ok in the app, a reset made by make_reset works',
       () async {
         final keyFile = '${dir.path}${Platform.pathSeparator}owner.key';
@@ -708,6 +718,68 @@ void main() {
           (await rc.redeem(code, 'abcd', action: 'r')).status,
           ResetStatus.accepted,
         );
+      },
+    );
+
+    test(
+      'a good reset clears the admin lockout at once, a wrong code does not',
+      () async {
+        for (var i = 0; i < 5; i++) {
+          await lock.unlock('wrong-$i', action: 'x');
+        }
+        expect(await lock.unlock('old-pass', action: 'x'), isA<LockedOut>());
+        expect(await readSetting(db, 'adminLockUntil'), isNot('0'));
+
+        final rc = service();
+        final c = await rc.newChallenge();
+        // A wrong code leaves the lock where it was.
+        expect(
+          (await rc.redeem('wrong', 'brand-new', action: 'r')).status,
+          ResetStatus.refused,
+        );
+        expect(await lock.unlock('old-pass', action: 'x'), isA<LockedOut>());
+        expect(await readSetting(db, 'adminLockUntil'), isNot('0'));
+
+        // The right code sets the password and opens the lock together.
+        expect(
+          (await rc.redeem(
+            await codeFor(c, _pcA),
+            'brand-new',
+            action: 'r',
+          )).status,
+          ResetStatus.accepted,
+        );
+        expect(await readSetting(db, 'adminFails'), '0');
+        expect(await readSetting(db, 'adminLockUntil'), '0');
+        expect(await lock.unlock('brand-new', action: 'x'), isA<Unlocked>());
+      },
+    );
+
+    test(
+      'a good reset also forgets the wrong passwords counted so far',
+      () async {
+        for (var i = 0; i < 3; i++) {
+          await lock.unlock('wrong-$i', action: 'x');
+        }
+        expect(await readSetting(db, 'adminFails'), '3');
+        final rc = service();
+        final c = await rc.newChallenge();
+        expect(
+          (await rc.redeem(
+            await codeFor(c, _pcA),
+            'brand-new',
+            action: 'r',
+          )).status,
+          ResetStatus.accepted,
+        );
+        expect(await readSetting(db, 'adminFails'), '0');
+        // The count starts again: four wrong tries do not lock.
+        for (var i = 0; i < 4; i++) {
+          expect(
+            await lock.unlock('wrong-$i', action: 'x'),
+            isA<WrongPassword>(),
+          );
+        }
       },
     );
 

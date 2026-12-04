@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/windows.dart';
 import '../../data/settings_repo.dart';
 import '../../data/setup_state.dart';
 import '../../db/app_db.dart' show StaffData;
@@ -526,23 +525,10 @@ class _HoursStepState extends ConsumerState<_HoursStep> with _StepRunner {
     }
   }
 
-  /// The hours as saved (a closing time before the opening one is after
-  /// midnight), or null when they cannot be read.
-  ({int open, int close, int length})? _hours() {
-    final o = parseHm(_open.text);
-    final c = parseHm(_close.text);
-    final length = int.tryParse(latinDigits(_length.text.trim()));
-    if (o == null || c == null || length == null) return null;
-    final open = o < _dayStart ? o + 1440 : o;
-    final close = c < open ? c + 1440 : c;
-    return (open: open, close: close, length: length);
-  }
+  ({int open, int close, int length})? _hours() =>
+      typedHours(_open.text, _close.text, _length.text, dayStart: _dayStart);
 
-  int get _windowCount {
-    final h = _hours();
-    if (h == null || h.length < 1) return 0;
-    return buildWindows(open: h.open, close: h.close, length: h.length).length;
-  }
+  int get _windowCount => windowCountOf(_hours());
 
   Future<void> _next() async {
     if (parseHm(_open.text) == null || parseHm(_close.text) == null) {

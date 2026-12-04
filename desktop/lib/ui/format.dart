@@ -1,3 +1,4 @@
+import '../core/windows.dart';
 import '../strings.dart';
 
 /// `4 ديسمبر` for a work day `2026-12-04` (the text itself when it is not a
@@ -75,4 +76,33 @@ int? parseHm(String text) {
   final min = int.parse(m.group(2) ?? '0');
   if (h > 23 || min > 59) return null;
   return h * 60 + min;
+}
+
+/// The hours typed in the settings and setup screens, as saved: the opening
+/// hour of the work day counts from [dayStart] (an hour before it is after
+/// midnight, plus 1440), and a closing time before the opening one is after
+/// midnight too. Null when a time or the length cannot be read.
+({int open, int close, int length})? typedHours(
+  String open,
+  String close,
+  String length, {
+  required int dayStart,
+}) {
+  final o = parseHm(open);
+  final c = parseHm(close);
+  final len = int.tryParse(latinDigits(length.trim()));
+  if (o == null || c == null || len == null) return null;
+  final from = o < dayStart ? o + 1440 : o;
+  final to = c < from ? c + 1440 : c;
+  return (open: from, close: to, length: len);
+}
+
+/// How many booking windows [hours] make (0 when they cannot be read).
+int windowCountOf(({int open, int close, int length})? hours) {
+  if (hours == null) return 0;
+  return buildWindows(
+    open: hours.open,
+    close: hours.close,
+    length: hours.length,
+  ).length;
 }

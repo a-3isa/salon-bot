@@ -145,6 +145,11 @@ class ResetCode {
         await writeSetting(_db, '$_usedPrefix$challenge', '1');
         await writeSetting(_db, _challengeKey, '');
         if (fails != 0) await writeSetting(_db, _failsKey, '0');
+        // The person who forgot the password has usually locked the admin
+        // by guessing: the new password must work at once. (Only an accepted
+        // code does this; a wrong one never touches the password lockout.)
+        await writeSetting(_db, 'adminFails', '0');
+        await writeSetting(_db, 'adminLockUntil', '0');
       });
       await _lock.setPassword(newPassword);
       await _log(action, true, now);

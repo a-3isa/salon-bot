@@ -19,11 +19,14 @@ import 'package:salon_desk/security/license.dart';
 import 'package:salon_desk/security/signing.dart';
 import 'package:salon_desk/strings.dart';
 import 'package:salon_desk/ui/app.dart';
+import 'package:salon_desk/ui/format.dart';
 import 'package:salon_desk/ui/setup/license_screen.dart';
+import 'package:salon_desk/ui/setup/setup_flow.dart';
 import 'package:salon_desk/ui/shell.dart';
 import 'package:salon_desk/ui/theme.dart';
 import 'package:salon_desk/ui/widgets/sign_button.dart';
 
+import '../db/helpers.dart' show testKey;
 import 'helpers.dart';
 
 const _pc = '0123456789abcdef';
@@ -141,11 +144,12 @@ void main() {
   });
 
   Future<String> licenseText({
+    String tenant = 'tenant-77',
     String machine = _pc,
     String edition = 'offline',
     String salon = 'صالون الأمل',
   }) async => licenseFileText(
-    tenantId: 'tenant-77',
+    tenantId: tenant,
     salonName: salon,
     edition: edition,
     machineId: machine,
@@ -153,7 +157,7 @@ void main() {
     signature: encodeSignature(
       await signBytes(
         licenseBytes(
-          tenantId: 'tenant-77',
+          tenantId: tenant,
           salonName: salon,
           edition: edition,
           machineId: machine,
@@ -180,6 +184,7 @@ void main() {
     Future<void> pumpGate(
       WidgetTester tester, {
       Future<String?> Function()? pick,
+      Future<Widget> Function(License)? open,
       String theme = 'signboard',
       Size size = const Size(1366, 768),
     }) async {
@@ -208,10 +213,12 @@ void main() {
           publicKey: pub,
           theme: theme,
           pickText: pick ?? () async => null,
-          openApp: (l) async => Text(
-            'APP-OPENED ${l.tenantId} ${l.edition}',
-            textDirection: TextDirection.ltr,
-          ),
+          openApp:
+              open ??
+              (l) async => Text(
+                'APP-OPENED ${l.tenantId} ${l.edition}',
+                textDirection: TextDirection.ltr,
+              ),
           failed: (e) =>
               const Text('APP-FAILED', textDirection: TextDirection.ltr),
         ),
@@ -319,6 +326,72 @@ void main() {
         await pumpGate(tester);
         expect(find.text(S.liBroken), findsOneWidget);
         expect(find.textContaining('APP-'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a license of another salon than the database shows the license screen '
+      'and a right license then opens, with the database untouched',
+      (tester) async {
+        final dbFile = File('${dir.path}${Platform.pathSeparator}salon.db');
+        final key = testKey();
+        // The database of salon A, with a row in it.
+        await tester.runAsync(() async {
+          final db = await AppDb.open(dbFile, key, tenantId: 'salon-A');
+          await writeSetting(db, 'salonName', 'صالون أ');
+          await db.close();
+        });
+        final before = dbFile.readAsBytesSync();
+
+        AppDb? opened;
+        Future<Widget> open(License l) async {
+          opened = await AppDb.open(dbFile, key, tenantId: l.tenantId);
+          return Text(
+            'APP-OPENED ${l.tenantId}',
+            textDirection: TextDirection.ltr,
+          );
+        }
+
+        // A good license, but of salon B.
+        licenseFile().writeAsStringSync(await licenseText(tenant: 'salon-B'));
+        String? chosen;
+        try {
+          await pumpGate(tester, open: open, pick: () async => chosen);
+          await settleApp(tester);
+          expect(_key('license-screen'), findsOneWidget);
+          expect(find.textContaining(S.liWrongSalon), findsOneWidget);
+          expect(find.textContaining(S.liWrongSalonHint), findsOneWidget);
+          // Not the generic failure, and nothing of the app.
+          expect(find.text('APP-FAILED'), findsNothing);
+          expect(find.textContaining('APP-'), findsNothing);
+          expect(opened, isNull);
+          expect(dbFile.readAsBytesSync(), before);
+
+          // A wrong license is refused with its own words, the file stays.
+          await _type(tester, 'li-paste', 'not a license');
+          await tester.tap(_key('li-use'));
+          await tester.pump();
+          await pumpUntilGone(tester, find.byType(CircularProgressIndicator));
+          await settleApp(tester);
+          expect(find.text(S.liBroken), findsOneWidget);
+          expect(dbFile.readAsBytesSync(), before);
+
+          // The right license (salon A) goes through the same check and opens.
+          final right = await licenseText(tenant: 'salon-A');
+          chosen = right;
+          await tester.tap(_key('li-pick'));
+          await tester.pump();
+          await pumpUntilFound(tester, find.textContaining('APP-'));
+          await settleApp(tester);
+          expect(find.text('APP-OPENED salon-A'), findsOneWidget);
+          expect(_key('license-screen'), findsNothing);
+          expect(licenseFile().readAsStringSync(), right);
+          await tester.runAsync(() async {
+            expect(await readSetting(opened!, 'salonName'), 'صالون أ');
+          });
+        } finally {
+          await tester.runAsync(() async => opened?.close());
+        }
       },
     );
 
@@ -855,6 +928,11 @@ void main() {
         final first = shown(tester);
         expect(first, matches(RegExp(r'^([0-9a-f]{4}-){7}[0-9a-f]{4}$')));
         expect(find.text(S.rsTitle), findsOneWidget);
+        // The hint tells the owner to keep this box open until the code comes.
+        expect(
+          find.textContaining('خلي الشاشة دي مفتوحة لحد ما الكود يوصل'),
+          findsOneWidget,
+        );
 
         Future<void> submit(String code, String pw, [String? confirm]) async {
           await _type(tester, 'rs-code', code);
@@ -991,5 +1069,40 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+  group('start failures and shared hours', () {
+    testWidgets(
+      'a setup state that cannot be read shows the start-failed screen, not a blank window',
+      (tester) async {
+        await _start(
+          tester,
+          overrides: [
+            setupStateProvider.overrideWith((ref) => throw StateError('boom')),
+          ],
+        );
+        expect(find.text(S.startFailed), findsOneWidget);
+        expect(find.text(S.startFailedHint), findsOneWidget);
+        expect(find.textContaining('boom'), findsOneWidget);
+        expect(find.byType(SetupFlow), findsNothing);
+        expect(find.byType(AppShell), findsNothing);
+      },
+    );
+
+    test('typedHours and windowCountOf keep the after-midnight rule', () {
+      final day = typedHours('10:00', '22:00', '30', dayStart: 6 * 60)!;
+      expect((day.open, day.close, day.length), (600, 1320, 30));
+      expect(windowCountOf(day), 24);
+      // Closing after midnight, and an hour before the day start counts late.
+      final late = typedHours('18:00', '02:00', '60', dayStart: 6 * 60)!;
+      expect((late.open, late.close), (1080, 1560));
+      expect(windowCountOf(late), 8);
+      final after = typedHours('01:00', '03:00', '60', dayStart: 6 * 60)!;
+      expect((after.open, after.close), (1500, 1620));
+      // Arabic digits are read; unreadable input gives nothing.
+      expect(typedHours('١٠:٠٠', '٢٢:٠٠', '٣٠', dayStart: 6 * 60)?.length, 30);
+      expect(typedHours('x', '22:00', '30', dayStart: 6 * 60), isNull);
+      expect(typedHours('10:00', '22:00', 'x', dayStart: 6 * 60), isNull);
+      expect(windowCountOf(null), 0);
+    });
   });
 }

@@ -161,24 +161,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ];
   }
 
-  /// The windows the typed hours and length make, or null when the hours or
-  /// the length cannot be read.
-  ({int open, int close, int length})? _typedHours() {
-    final o = parseHm(_open.text);
-    final c = parseHm(_close.text);
-    final length = int.tryParse(latinDigits(_length.text.trim()));
-    if (o == null || c == null || length == null) return null;
-    final open = o < _dayStart ? o + 1440 : o;
-    // A closing time before the opening one is after midnight.
-    final close = c < open ? c + 1440 : c;
-    return (open: open, close: close, length: length);
-  }
+  ({int open, int close, int length})? _typedHours() => typedHours(
+    _open.text,
+    _close.text,
+    _length.text,
+    dayStart: _dayStart,
+  );
 
-  int get _windowCount {
-    final h = _typedHours();
-    if (h == null) return 0;
-    return buildWindows(open: h.open, close: h.close, length: h.length).length;
-  }
+  int get _windowCount => windowCountOf(_typedHours());
 
   void _fail(String text) => setState(() => _error = text);
 

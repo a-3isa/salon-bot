@@ -9,6 +9,7 @@
 //   PC number   the 16 letters the PC's license screen shows
 //   out file    where to write it (default: license.json here)
 //
+// A new tenant id on a PC that already has data will not open the old database.
 // Give the buyer the file; they choose it on the license screen. One file
 // works on that one PC only.
 import 'dart:io';
@@ -27,7 +28,9 @@ Future<int> makeLicense(
   if (args.length < 5 || args.length > 6) {
     err.writeln(
       'Use: dart run tool/make_license.dart <key file> <tenant|new> '
-      '"<salon name>" <offline|online> <PC number> [out file]',
+      '"<salon name>" <offline|online> <PC number> [out file]\n'
+      'A new tenant id on a PC that already has data will not open the old '
+      "database: use that PC's old tenant id.",
     );
     return 2;
   }
