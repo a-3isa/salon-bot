@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart' show SimplePublicKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/clock.dart';
@@ -9,6 +10,7 @@ import '../data/cut_repo.dart';
 import '../data/money_repo.dart';
 import '../data/sale_repo.dart';
 import '../data/settings_repo.dart';
+import '../data/setup_state.dart';
 import '../data/staff_repo.dart';
 import '../db/app_db.dart';
 import '../printing/receipt_data.dart';
@@ -17,7 +19,11 @@ import '../printing/record_sheet.dart';
 import '../printing/safe_print.dart';
 import '../printing/slip_sheet.dart';
 import '../security/admin_lock.dart';
+import '../security/license.dart';
+import '../security/reset_code.dart';
+import '../security/signing.dart';
 import 'settings/logo_picker.dart';
+import 'setup/folder_picker.dart';
 
 /// The open database. main.dart and tests override it.
 final dbProvider = Provider<AppDb>(
@@ -32,20 +38,52 @@ final adminLockProvider = Provider<AdminLock>(
   (ref) => AdminLock(ref.watch(dbProvider), ref.watch(clockProvider)),
 );
 
+/// The license this app runs under (main.dart sets it after the license
+/// check). Null only in tests that do not care about it.
+final licenseProvider = Provider<License?>((ref) => null);
+
+/// This PC's number, as the license screen shows it. Tests override it.
+final machineIdProvider = Provider<String>((ref) => machineId());
+
+/// The owner's public key that licenses and reset codes are checked with.
+/// Tests override it with a key of their own.
+final licensePublicKeyProvider = Provider<SimplePublicKey>(
+  (ref) => appPublicKey(),
+);
+
+/// The one password reset service of the app.
+final resetCodeProvider = Provider<ResetCode>(
+  (ref) => ResetCode(
+    ref.watch(dbProvider),
+    ref.watch(clockProvider),
+    ref.watch(adminLockProvider),
+    machineId: ref.watch(machineIdProvider),
+    publicKey: ref.watch(licensePublicKeyProvider),
+  ),
+);
+
 /// The salon's settings, read once. After saving settings call
 /// `ref.invalidate(settingsProvider)`. (A database stream would leave a
 /// zero-length timer behind in widget tests, so this reads once.)
-final settingsProvider = FutureProvider<SalonSettings>(
-  (ref) => SettingsRepo(ref.watch(dbProvider)).load(),
-);
+///
+/// The edition is the LICENSE's, never the saved setting.
+final settingsProvider = FutureProvider<SalonSettings>((ref) async {
+  final s = await SettingsRepo(ref.watch(dbProvider)).load();
+  final licensed = ref.watch(licenseProvider);
+  if (licensed != null) s.edition = licensed.edition;
+  return s;
+});
 
 /// Saves [settings] and reloads [settingsProvider], so the app (theme, salon
 /// name) changes at once. Every screen that saves settings must use this.
-/// Get the container with `ProviderScope.containerOf(context)`.
+/// Get the container with `ProviderScope.containerOf(context)`. The edition
+/// saved is always the license's.
 Future<void> saveSettings(
   ProviderContainer container,
   SalonSettings settings,
 ) async {
+  final licensed = container.read(licenseProvider);
+  if (licensed != null) settings.edition = licensed.edition;
   await SettingsRepo(container.read(dbProvider)).save(settings);
   container.invalidate(settingsProvider);
   await container.read(settingsProvider.future);
@@ -123,4 +161,17 @@ final slipRendererProvider = Provider<Future<Uint8List?> Function(SlipData)>(
 /// Tests override it so no file window opens.
 final logoPickerProvider = Provider<Future<Uint8List?> Function()>(
   (ref) => pickLogoFile,
+);
+
+/// Lets the person pick a folder: its path, or null when cancelled. Tests
+/// override it so no folder window opens.
+final folderPickerProvider = Provider<Future<String?> Function()>(
+  (ref) => pickFolder,
+);
+
+/// Where first-run setup stands. After a step is saved call
+/// `ref.invalidate(setupStateProvider)` when the app must re-decide between
+/// the setup and the shell.
+final setupStateProvider = FutureProvider<SetupState>(
+  (ref) => readSetupState(ref.watch(dbProvider)),
 );

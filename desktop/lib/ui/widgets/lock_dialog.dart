@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../security/admin_lock.dart';
 import '../../strings.dart';
 import '../providers.dart';
+import '../setup/reset_dialog.dart';
 import '../theme.dart';
 import 'dialog_frame.dart';
 import 'field.dart';
@@ -54,6 +55,9 @@ class _LockDialogState extends State<_LockDialog> {
   bool _busy = false;
   String? _error;
 
+  /// Shown after a forgotten password was reset: the new one is asked next.
+  String? _notice;
+
   @override
   void dispose() {
     _controller.dispose();
@@ -101,6 +105,19 @@ class _LockDialogState extends State<_LockDialog> {
     _focus.requestFocus();
   }
 
+  Future<void> _forgot() async {
+    if (_busy) return;
+    final reset = await showResetDialog(context);
+    if (!mounted) return;
+    if (reset) {
+      setState(() {
+        _notice = S.pwChanged;
+        _error = null;
+      });
+    }
+    _focus.requestFocus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.sign;
@@ -132,6 +149,27 @@ class _LockDialogState extends State<_LockDialog> {
                 enabled: !_busy,
                 onSubmitted: (_) => _submit(),
               ),
+              if (_notice != null) ...[
+                const SizedBox(height: 15),
+                Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    key: const ValueKey('admin-notice'),
+                    color: t.bd,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      _notice!,
+                      style: TextStyle(
+                        color: t.bdt,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: 15),
                 Semantics(
@@ -181,6 +219,16 @@ class _LockDialogState extends State<_LockDialog> {
                       onPressed: () => Navigator.of(context).pop(false),
                     ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SignButton(
+                  key: const ValueKey('admin-forgot'),
+                  label: S.rsForgot,
+                  kind: SignKind.outline,
+                  onPressed: _busy ? null : _forgot,
+                ),
               ),
             ],
           ),

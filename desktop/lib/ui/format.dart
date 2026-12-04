@@ -58,3 +58,21 @@ String latinDigits(String text) {
   }
   return out.toString();
 }
+
+/// `13:00` for minutes counted from midnight of the work day (1500 is 1:00).
+String hmText(int minute) {
+  final m = minute % 1440;
+  return '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}';
+}
+
+/// Minutes of a typed `H` or `H:MM` (0 to 23 hours), or null.
+int? parseHm(String text) {
+  final m = RegExp(
+    r'^(\d{1,2})(?::(\d{2}))?$',
+  ).firstMatch(latinDigits(text.trim()));
+  if (m == null) return null;
+  final h = int.parse(m.group(1)!);
+  final min = int.parse(m.group(2) ?? '0');
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}

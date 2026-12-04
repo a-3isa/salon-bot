@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
+import 'data/settings_repo.dart';
 import 'db/app_db.dart';
 import 'db/key_store.dart';
+import 'security/license.dart';
 import 'strings.dart';
 import 'ui/app.dart';
+import 'ui/setup/license_screen.dart';
 import 'ui/theme.dart';
 
 /// Name of the Windows mutex that lets only one app window run.
@@ -134,43 +136,57 @@ Future<void> main() async {
     bringFirstWindowForward();
     exit(0);
   }
+  // The license is checked BEFORE the database is opened: the tenant id the
+  // database belongs to comes from the license. Without a good license for
+  // this PC only the license screen runs.
+  final String pc;
+  final Directory folder;
   try {
-    final db = await _openDatabase();
-    runApp(
-      ProviderScope(
-        overrides: [dbProvider.overrideWithValue(db)],
-        child: const SalonApp(),
-      ),
-    );
+    pc = machineId();
+    folder = _appFolder();
   } catch (e) {
     runApp(_StartFailed(error: e));
+    return;
   }
-}
-
-Future<AppDb> _openDatabase() async {
-  final base = Platform.environment['LOCALAPPDATA'] ?? Directory.current.path;
-  final folder = Directory('$base${Platform.pathSeparator}SalonDesk');
-  folder.createSync(recursive: true);
-  final key = await DpapiKeyStore(folder).readOrCreate('db');
-  return AppDb.open(
-    File('${folder.path}${Platform.pathSeparator}salon.db'),
-    key,
-    tenantId: _tenantId(folder),
+  runApp(
+    LicenseGate(
+      licenseFile: File(
+        '${folder.path}${Platform.pathSeparator}$licenseFileName',
+      ),
+      machineId: pc,
+      openApp: (license) => _openApp(folder, license, pc),
+      failed: (e) => _StartFailed(error: e),
+    ),
   );
 }
 
-/// STUB until Task 16 (license): the salon's tenant id comes from the
-/// license then. Until it exists, one random id is made on the first run and
-/// kept in `tenant.id` beside the database.
-String _tenantId(Directory folder) {
-  final f = File('${folder.path}${Platform.pathSeparator}tenant.id');
-  if (f.existsSync()) {
-    final id = f.readAsStringSync().trim();
-    if (id.isNotEmpty) return id;
-  }
-  final id = const Uuid().v4();
-  f.writeAsStringSync(id, flush: true);
-  return id;
+/// The folder of the app's files (database, key, license).
+Directory _appFolder() {
+  final base = Platform.environment['LOCALAPPDATA'] ?? Directory.current.path;
+  final folder = Directory('$base${Platform.pathSeparator}SalonDesk');
+  folder.createSync(recursive: true);
+  return folder;
+}
+
+/// Opens the salon's database for the licensed [license] and builds the app.
+/// The edition the app reports is the license's: it is written over the saved
+/// setting at every start.
+Future<Widget> _openApp(Directory folder, License license, String pc) async {
+  final key = await DpapiKeyStore(folder).readOrCreate('db');
+  final db = await AppDb.open(
+    File('${folder.path}${Platform.pathSeparator}salon.db'),
+    key,
+    tenantId: license.tenantId,
+  );
+  await pinEdition(db, license.edition);
+  return ProviderScope(
+    overrides: [
+      dbProvider.overrideWithValue(db),
+      licenseProvider.overrideWithValue(license),
+      machineIdProvider.overrideWithValue(pc),
+    ],
+    child: const SalonApp(),
+  );
 }
 
 /// Shown when the database cannot be opened. It never touches the data.

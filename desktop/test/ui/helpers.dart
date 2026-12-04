@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salon_desk/core/clock.dart';
 import 'package:salon_desk/data/settings_repo.dart';
+import 'package:salon_desk/data/setup_state.dart';
 import 'package:salon_desk/db/app_db.dart';
 import 'package:salon_desk/printing/receipt_data.dart';
 import 'package:salon_desk/printing/receipt_printer.dart';
@@ -95,6 +96,8 @@ Future<AppHarness> pumpApp(
       ),
     );
     await lock.setPassword(testPassword);
+    // The sample salon has finished first-run setup.
+    await markSetupDone(db);
   });
 
   await tester.pumpWidget(

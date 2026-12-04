@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# The owner's private signing key (tool/make_keys.dart) must never be committed.
+*.key

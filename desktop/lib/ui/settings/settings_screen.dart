@@ -17,28 +17,11 @@ import '../theme.dart';
 import '../widgets/field.dart';
 import '../widgets/sign_button.dart';
 import '../widgets/sign_select.dart';
+import '../widgets/theme_button.dart';
 import '../widgets/toast.dart';
 import 'logo_picker.dart';
 import 'password_section.dart';
 import 'services_section.dart';
-
-/// `13:00` for minutes counted from midnight of the work day (1500 is 1:00).
-String _hm(int minute) {
-  final m = minute % 1440;
-  return '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}';
-}
-
-/// Minutes of a typed `H` or `H:MM` (0 to 23 hours), or null.
-int? _parseHm(String text) {
-  final m = RegExp(
-    r'^(\d{1,2})(?::(\d{2}))?$',
-  ).firstMatch(latinDigits(text.trim()));
-  if (m == null) return null;
-  final h = int.parse(m.group(1)!);
-  final min = int.parse(m.group(2) ?? '0');
-  if (h > 23 || min > 59) return null;
-  return h * 60 + min;
-}
 
 /// The salon's settings page: name, logo, phone, colors, printer, working
 /// hours and booking windows, places per window, days ahead, opening cash,
@@ -127,8 +110,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _name.text = s.name;
         _phone.text = s.phone;
         _capacity.text = '${s.capacity}';
-        _open.text = _hm(s.openMinute);
-        _close.text = _hm(s.closeMinute);
+        _open.text = hmText(s.openMinute);
+        _close.text = hmText(s.closeMinute);
         _length.text = '${s.windowLength}';
         _days.text = '${s.daysAhead}';
         _cash.text = formatPounds(s.openingCash);
@@ -181,8 +164,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// The windows the typed hours and length make, or null when the hours or
   /// the length cannot be read.
   ({int open, int close, int length})? _typedHours() {
-    final o = _parseHm(_open.text);
-    final c = _parseHm(_close.text);
+    final o = parseHm(_open.text);
+    final c = parseHm(_close.text);
     final length = int.tryParse(latinDigits(_length.text.trim()));
     if (o == null || c == null || length == null) return null;
     final open = o < _dayStart ? o + 1440 : o;
@@ -205,7 +188,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (name.isEmpty) return _fail(S.seNeedName);
     final capacity = int.tryParse(latinDigits(_capacity.text.trim()));
     if (capacity == null || capacity < 1) return _fail(S.seBadCapacity);
-    if (_parseHm(_open.text) == null || _parseHm(_close.text) == null) {
+    if (parseHm(_open.text) == null || parseHm(_close.text) == null) {
       return _fail(S.seBadHours);
     }
     final length = int.tryParse(latinDigits(_length.text.trim()));
@@ -495,7 +478,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             runSpacing: 8,
             children: [
               for (var i = 0; i < SignTheme.names.length; i++)
-                _ThemeButton(
+                ThemeButton(
                   key: ValueKey('set-theme-${SignTheme.names[i]}'),
                   theme: SignTheme.of(SignTheme.names[i]),
                   label: S.seThemeNames[i],
@@ -649,81 +632,6 @@ class _ClashStrip extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w700, color: t.at),
                 ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A color-set button: three swatches and the name; thick border, and the
-/// accent border while it has the keyboard focus.
-class _ThemeButton extends StatefulWidget {
-  const _ThemeButton({
-    super.key,
-    required this.theme,
-    required this.label,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final SignTheme theme;
-  final String label;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  State<_ThemeButton> createState() => _ThemeButtonState();
-}
-
-class _ThemeButtonState extends State<_ThemeButton> {
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.sign;
-    Widget swatch(Color c) => Container(
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        color: c,
-        border: Border.all(color: t.ink, width: 1),
-      ),
-    );
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      excludeSemantics: true,
-      label: widget.label,
-      child: Material(
-        color: widget.selected ? t.soft : Colors.transparent,
-        shape: const RoundedRectangleBorder(),
-        child: InkWell(
-          onTap: widget.onPressed,
-          onFocusChange: (v) => setState(() => _focused = v),
-          focusColor: Colors.transparent,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 46),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              border: Border.all(color: _focused ? t.tag : t.ink, width: 3),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                swatch(widget.theme.head),
-                const SizedBox(width: 4),
-                swatch(widget.theme.b1),
-                const SizedBox(width: 4),
-                swatch(widget.theme.b2),
-                const SizedBox(width: 8),
-                Text(widget.label, style: boldStyle(t.ink, 17)),
-                if (widget.selected) ...[
-                  const SizedBox(width: 6),
-                  Icon(Icons.check, size: 18, color: t.ink),
-                ],
-              ],
-            ),
           ),
         ),
       ),

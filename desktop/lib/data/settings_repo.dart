@@ -16,6 +16,7 @@ class SalonSettings {
     this.theme = 'signboard',
     this.edition = 'offline',
     this.printer = '',
+    this.backupFolder = '',
     this.logo,
     this.capacity = 3,
     this.openMinute = 780,
@@ -26,7 +27,7 @@ class SalonSettings {
     this.openingCash = 50000,
   });
 
-  String tenantId, name, phone, theme, edition, printer;
+  String tenantId, name, phone, theme, edition, printer, backupFolder;
   Uint8List? logo;
   int capacity,
       openMinute,
@@ -55,6 +56,7 @@ class SettingsRepo {
       'theme': s.theme,
       'edition': s.edition,
       'printer': s.printer,
+      'backupFolder': s.backupFolder,
       // Rows are never deleted: no logo is an empty value.
       'logo': s.logo == null ? '' : base64Encode(s.logo!),
       'capacity': '${s.capacity}',
@@ -81,6 +83,7 @@ class SettingsRepo {
       theme: m['theme'] ?? 'signboard',
       edition: m['edition'] ?? 'offline',
       printer: m['printer'] ?? '',
+      backupFolder: m['backupFolder'] ?? '',
       logo: logo == null || logo.isEmpty ? null : base64Decode(logo),
       capacity: num('capacity', 3),
       openMinute: num('openMinute', 780),
@@ -103,6 +106,14 @@ Future<void> writeSetting(AppDb db, String key, String value) async {
     await db
         .into(db.settings)
         .insert(SettingsCompanion.insert(key: key, value: value));
+  }
+}
+
+/// Makes the saved edition the licensed one. The app calls it at every start,
+/// so a database edited by hand never changes the edition the app reports.
+Future<void> pinEdition(AppDb db, String edition) async {
+  if (await readSetting(db, 'edition') != edition) {
+    await writeSetting(db, 'edition', edition);
   }
 }
 

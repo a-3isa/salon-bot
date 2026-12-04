@@ -624,4 +624,53 @@ abstract final class S {
   static const auEmpty = 'لسه ماحدش استخدمها.';
   static const auOk = 'نجحت';
   static const auFail = 'غلط';
+
+  // License screen
+  static const liTitle = 'تفعيل البرنامج';
+  static const liHint = 'ابعت رقم الجهاز ده للدعم وهيبعتلك ملف الترخيص.';
+  static const liMachine = 'رقم الجهاز';
+  static const copy = 'انسخ';
+  static const copied = 'اتنسخ';
+  static const liPick = 'اختار ملف الترخيص';
+  static const liPaste = 'أو الصق الترخيص هنا';
+  static const liUse = 'فعّل';
+  static const liMissing = 'مفيش ترخيص على الجهاز ده.';
+  static const liWrongPc = 'الترخيص ده لجهاز تاني.';
+  static const liBroken = 'الترخيص ده بايظ أو اتغير.';
+  static const liReadFailed = 'مقدرتش أفتح الملف ده.';
+  static const liNeedText = 'اختار الملف أو الصق الترخيص الأول.';
+  static const liSaveFailed = 'مقدرتش أحفظ الترخيص. جرب تاني.';
+
+  // First-run setup
+  static const suTitle = 'تجهيز الصالون';
+  static String suStepOf(int n, int total) => 'خطوة $n من $total';
+  static const suNameTitle = 'اسم الصالون واللوجو';
+  static const suBackupTitle = 'النسخ الاحتياطي';
+  static const suStaffHint = 'ضيف الحلاقين والعمال. لازم حلاق واحد على الأقل.';
+  static const suNeedBarber = 'ضيف حلاق واحد على الأقل.';
+  static const suServicesHint =
+      'شغّل الخدمات اللي بتعملوها. هنسألك على سعر كل خدمة.';
+  static const suNeedService = 'شغّل خدمة واحدة على الأقل.';
+  static const suPrinterHint =
+      'اختار الطابعة اللي هتطبع الإيصالات. تقدر تسيبها وتختارها بعدين.';
+  static const suPasswordHint =
+      'كلمة السر دي هتتطلب في الأماكن المقفولة. افتكرها كويس.';
+  static const suPasswordKept =
+      'كلمة السر اتحطت. سيب الخانتين فاضيين لو مش عايز تغيرها.';
+  static const suBackupHint =
+      'اختار فولدر على الجهاز أو فلاشة. النسخة الاحتياطية هتتحفظ فيه.';
+  static const suBackupFolder = 'فولدر النسخ الاحتياطي';
+  static const suPickFolder = 'اختار فولدر';
+  static const suNeedFolder = 'اختار فولدر للنسخ الاحتياطي.';
+  static const suBadFolder = 'الفولدر ده مش موجود.';
+
+  // Forgotten password
+  static const rsForgot = 'نسيت كلمة السر';
+  static const rsTitle = 'كلمة سر جديدة';
+  static const rsHint =
+      'ابعت رقم الطلب ده للدعم وهيبعتلك كود. الكود بيشتغل مرة واحدة بس.';
+  static const rsChallenge = 'رقم الطلب';
+  static const rsCode = 'الكود';
+  static const rsRefused = 'الكود ده مش مقبول. اتأكد منه وجرب تاني.';
+  static const actionResetPassword = 'تغير كلمة السر بالكود';
 }
