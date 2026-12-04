@@ -10,15 +10,14 @@ import '../../data/setup_state.dart';
 import '../../db/app_db.dart' show StaffData;
 import '../../strings.dart';
 import '../format.dart';
-import '../../printing/slip_sheet.dart';
 import '../money/money_widgets.dart';
-import '../money/slips.dart' show printSlip;
 import '../providers.dart';
 import '../settings/logo_picker.dart';
 import '../settings/services_section.dart';
 import '../staff/staff_form.dart';
 import '../theme.dart';
 import '../widgets/field.dart';
+import '../widgets/recovery_code_view.dart';
 import '../widgets/sign_button.dart';
 import '../widgets/sign_select.dart';
 import '../widgets/theme_button.dart';
@@ -990,9 +989,6 @@ class _CodeStepState extends ConsumerState<_CodeStep> with _StepRunner {
 
   /// The step has decided what to show (a code, or the note).
   bool _ready = false;
-  bool _copied = false;
-  bool _printing = false;
-  String? _printNote;
 
   @override
   void initState() {
@@ -1028,72 +1024,22 @@ class _CodeStepState extends ConsumerState<_CodeStep> with _StepRunner {
     }
   }
 
-  /// `ABCDE-FGHJK-LMNPQ-RSTUV`.
-  String _grouped(String c) => [
-    for (var i = 0; i < c.length; i += 5)
-      c.substring(i, i + 5 > c.length ? c.length : i + 5),
-  ].join('-');
-
-  Future<void> _copy() async {
-    final c = _code;
-    if (c == null) return;
-    await Clipboard.setData(ClipboardData(text: _grouped(c)));
-    if (mounted) setState(() => _copied = true);
-  }
-
-  Future<void> _print() async {
-    final c = _code;
-    if (c == null || _printing) return;
-    _printing = true;
-    final db = ref.read(dbProvider);
-    final printer = ref.read(receiptPrinterProvider);
-    final render = ref.read(slipRendererProvider);
-    setState(() => _printNote = null);
-    var ok = false;
-    try {
-      final s = await SettingsRepo(db).load();
-      final g = _grouped(c).split('-');
-      final half = (g.length + 1) ~/ 2;
-      ok = await printSlip(
-        slip: SlipData(
-          salonName: s.name,
-          phone: s.phone,
-          title: S.bkSlipTitle,
-          lines: [
-            SlipLine('', g.take(half).join('-'), bold: true),
-            SlipLine('', g.skip(half).join('-'), bold: true),
-          ],
-          signLine: S.bkSlipNote,
-        ),
-        printer: printer,
-        printerName: s.printer,
-        render: render,
-      );
-    } catch (_) {
-      ok = false;
-    }
-    _printing = false;
-    if (!mounted) return;
-    setState(() {
-      _printNote = ok ? S.suCodePrinted : S.suCodePrintFailed;
-    });
-  }
-
   Future<void> _saved() async {
     final db = ref.read(dbProvider);
     final then = widget.onNext;
-    final showing = _code != null;
+    final code = _code;
     await advance(() async {
-      if (showing) await writeSetting(db, recoverySavedSettingKey, '1');
+      if (code != null) await writeSetting(db, recoverySavedSettingKey, '1');
       return null;
     }, then);
-    // The code goes from memory with the press.
-    if (mounted && error == null && showing) setState(() => _code = null);
+    // The code goes from memory with the press, and from the clipboard if the
+    // person copied it.
+    if (code != null) await clearClipboardIfCode(code);
+    if (mounted && error == null && code != null) setState(() => _code = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = context.sign;
     final c = _code;
     return frame(
       context,
@@ -1102,61 +1048,7 @@ class _CodeStepState extends ConsumerState<_CodeStep> with _StepRunner {
       onBack: widget.onBack,
       nextLabel: c != null ? S.suCodeSaved : null,
       onNext: _ready ? _saved : null,
-      children: [
-        if (c != null) ...[
-          Container(
-            key: const ValueKey('su-code-box'),
-            color: t.head,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: SelectableText(
-                _grouped(c),
-                key: const ValueKey('su-code'),
-                textDirection: TextDirection.ltr,
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.w700,
-                  fontSize: 44,
-                  letterSpacing: 2,
-                  color: t.ht,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SignButton(
-                key: const ValueKey('su-code-copy'),
-                label: _copied ? S.copied : S.copy,
-                icon: Icons.copy,
-                kind: SignKind.outline,
-                onPressed: busy ? null : _copy,
-              ),
-              SignButton(
-                key: const ValueKey('su-code-print'),
-                label: S.suCodePrint,
-                icon: Icons.print,
-                kind: SignKind.outline,
-                onPressed: busy ? null : _print,
-              ),
-            ],
-          ),
-          if (_printNote != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                _printNote!,
-                key: const ValueKey('su-code-print-note'),
-                style: boldStyle(t.ink, 17),
-              ),
-            ),
-        ],
-      ],
+      children: [if (c != null) RecoveryCodeView(code: c, enabled: !busy)],
     );
   }
 }

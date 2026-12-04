@@ -120,6 +120,30 @@ class FakeBackupService implements BackupService {
   @override
   Future<bool> hasRecoveryKey() async => hasKey;
 
+  /// Keys prepared and committed through the new-code action.
+  int prepared = 0;
+  int committed = 0;
+  String? preparedFor;
+
+  /// When set, [prepareRecoveryKey] and [commitRecoveryKey] throw it.
+  Object? prepareError;
+  Object? commitError;
+
+  @override
+  Future<PendingRecoveryKey> prepareRecoveryKey(String code) async {
+    if (prepareError != null) throw prepareError!;
+    prepared++;
+    preparedFor = code;
+    return PendingRecoveryKey(Uint8List(32), BackupKdf.production);
+  }
+
+  @override
+  Future<void> commitRecoveryKey(PendingRecoveryKey p) async {
+    if (commitError != null) throw commitError!;
+    committed++;
+    hasKey = true;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName} of the fake');

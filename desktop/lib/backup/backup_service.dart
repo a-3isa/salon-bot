@@ -22,6 +22,9 @@ const String appVersion = '0.1.0+1';
 const String dbKeyName = 'db';
 const String backupKeyName = 'backup';
 
+/// The Argon2id cost the stored recovery key was made with (see [_costEntry]).
+const String backupCostKeyName = 'backupkdf';
+
 /// Settings that belong to this PC and never sync (the `admin` prefix is the
 /// rule for those).
 const String lastGoodSettingKey = 'adminBackupLastGood';
@@ -75,6 +78,59 @@ class BackupKdf {
   );
 
   final int memoryKiB, iterations, parallelism;
+}
+
+/// A recovery key made from a code but not saved yet (see
+/// [BackupService.prepareRecoveryKey]). Holds the salt and root only in
+/// memory.
+class PendingRecoveryKey {
+  const PendingRecoveryKey(this.entry, this.kdf);
+
+  /// Salt (16 bytes) and root (16 bytes).
+  final Uint8List entry;
+
+  /// The cost the root was derived with.
+  final BackupKdf kdf;
+}
+
+/// The key store holds 32 byte entries only, so the cost the recovery key was
+/// derived with has its own entry: `SBKC`, memory (4 bytes), rounds, lanes,
+/// the first 8 bytes of SHA-256 of the key entry it belongs to, zeros. The
+/// fingerprint makes an entry left over from an earlier key count as absent.
+Uint8List _costEntry(BackupKdf kdf, Uint8List keyEntry) {
+  final out = Uint8List(32);
+  out.setAll(0, [0x53, 0x42, 0x4b, 0x43]);
+  ByteData.sublistView(out).setUint32(4, kdf.memoryKiB);
+  out[8] = kdf.iterations;
+  out[9] = kdf.parallelism;
+  out.setAll(10, sha256Of(keyEntry).sublist(0, 8));
+  return out;
+}
+
+BackupKdf? _parseCostEntry(Uint8List c, Uint8List keyEntry) {
+  if (c.length != 32) return null;
+  if (c[0] != 0x53 || c[1] != 0x42 || c[2] != 0x4b || c[3] != 0x43) {
+    return null;
+  }
+  final fp = sha256Of(keyEntry).sublist(0, 8);
+  for (var i = 0; i < 8; i++) {
+    if (c[10 + i] != fp[i]) return null;
+  }
+  final k = BackupKdf(
+    memoryKiB: ByteData.sublistView(c).getUint32(4),
+    iterations: c[8],
+    parallelism: c[9],
+  );
+  // The same bounds a header is held to.
+  if (k.memoryKiB < 8 ||
+      k.memoryKiB > 65536 ||
+      k.iterations < 1 ||
+      k.iterations > 10 ||
+      k.parallelism < 1 ||
+      k.parallelism > 4) {
+    return null;
+  }
+  return k;
 }
 
 /// Why a file is not a backup this app can read.
@@ -384,22 +440,54 @@ class BackupService {
   }
 
   /// Makes [code] this PC's recovery code: derives the key with a new random
-  /// salt and saves salt and root in the key store (replacing an earlier
-  /// one; the key store keeps a copy of that). The code is not kept.
-  Future<void> enableWithCode(String code) async {
+  /// salt and saves salt, root and the cost in the key store (replacing an
+  /// earlier one; the key store keeps a copy of that). The code is not kept.
+  Future<void> enableWithCode(String code) async =>
+      commitRecoveryKey(await prepareRecoveryKey(code));
+
+  /// Derives the key of [code] (new random salt) WITHOUT saving anything. The
+  /// key replaces the stored one only when [commitRecoveryKey] is called, so
+  /// a code that was shown and never confirmed changes nothing.
+  Future<PendingRecoveryKey> prepareRecoveryKey(String code) async {
     final c = normalizeRecoveryCode(code);
     if (c == null) throw ArgumentError.value('code', 'code', 'not a code');
     final r = Random.secure();
     final salt = Uint8List.fromList(List.generate(16, (_) => r.nextInt(256)));
     final root = await _deriveRoot(c, salt, _kdf);
-    final entry = Uint8List.fromList([...salt, ...root]);
+    return PendingRecoveryKey(Uint8List.fromList([...salt, ...root]), _kdf);
+  }
+
+  /// Saves a prepared key as this PC's recovery key.
+  Future<void> commitRecoveryKey(PendingRecoveryKey p) =>
+      _writeKeyEntry(p.entry, p.kdf);
+
+  /// Saves the key entry (salt and root) and, beside it, the cost it was
+  /// derived with. Reads the entry back: a backup key that cannot be read is
+  /// worse than none.
+  Future<void> _writeKeyEntry(Uint8List entry, BackupKdf kdf) async {
     await _keys.write(backupKeyName, entry);
-    // Read it back: a backup key that cannot be read is worse than none.
     final back = await _keys.readOrCreate(backupKeyName, mayCreate: false);
     if (back.length != entry.length) throw StateError('key not saved');
     for (var i = 0; i < entry.length; i++) {
       if (back[i] != entry[i]) throw StateError('key not saved');
     }
+    await _keys.write(backupCostKeyName, _costEntry(kdf, entry));
+  }
+
+  /// The cost the stored [entry] was derived with. Entries from before the
+  /// cost was saved (and a cost entry that does not belong to [entry]) mean
+  /// the production cost.
+  Future<BackupKdf> _costOf(Uint8List entry) async {
+    try {
+      final c = await _keys.readOrCreate(backupCostKeyName, mayCreate: false);
+      final k = _parseCostEntry(c, entry);
+      if (k != null) return k;
+    } on KeyMissing {
+      // An old entry.
+    } on KeyUnreadable {
+      // Treated like an old entry.
+    }
+    return BackupKdf.production;
   }
 
   /// True when this PC has a recovery key it can read.
@@ -516,6 +604,9 @@ class BackupService {
       _step('snapshotted');
       final salt = entry.sublist(0, 16);
       final key = _backupKey(entry.sublist(16));
+      // The header must say what the stored root was made with, not what this
+      // service would use today: a new PC derives the key from the header.
+      final kdf = await _costOf(entry);
       final tenant = _db.tenantId;
       await _runRekeyAndVerify(snap, dbKey, key, tenant, appSchemaVersion);
       _step('rekeyed');
@@ -526,9 +617,9 @@ class BackupService {
         snap,
         part.path,
         appSchemaVersion,
-        _kdf.memoryKiB,
-        _kdf.iterations,
-        _kdf.parallelism,
+        kdf.memoryKiB,
+        kdf.iterations,
+        kdf.parallelism,
         salt,
         now.millisecondsSinceEpoch ~/ 1000,
       );
@@ -539,7 +630,16 @@ class BackupService {
       part = null;
       _step('renamed');
 
-      // The backup is in place and checked. From here nothing can fail it.
+      // The backup is in place and checked. Rotation never removes it (it is
+      // passed by name); a failing rotation only leaves old files.
+      try {
+        await _runRotate(folder.path, keepBackups, name);
+        _step('rotated');
+      } catch (_) {
+        // Old files stay one more day. The new backup is good.
+      }
+      // Success is only reported for a file that is there.
+      if (!out.existsSync()) return const BackupResult(BackupOutcome.failed);
       _lastGood = now;
       try {
         await writeSetting(
@@ -549,12 +649,6 @@ class BackupService {
         );
       } catch (_) {
         // The date is kept in memory; the next start asks again.
-      }
-      try {
-        await _runRotate(folder.path, keepBackups);
-        _step('rotated');
-      } catch (_) {
-        // Old files stay one more day. The new backup is good.
       }
       return BackupResult(BackupOutcome.ok, file: out, at: now);
     } catch (e) {
@@ -800,6 +894,7 @@ class BackupService {
       return RestoreResult.failedRestartNeeded;
     }
     _dbClosed = true;
+    _step('closed');
     final replaced = '${live.path}.replaced-$stamp';
     try {
       // The old file is kept: first a copy under another name (the live file
@@ -821,10 +916,14 @@ class BackupService {
         }
       }
       _step('swapping');
-      for (final suffix in logs) {
-        File('${live.path}$suffix').deleteSync();
-      }
       try {
+        // Inside this try: whatever fails from the first delete on puts the
+        // old logs back (a half-done delete must not lose the other log).
+        for (final suffix in logs) {
+          _step('deleting$suffix');
+          File('${live.path}$suffix').deleteSync();
+        }
+        _step('replacing');
         staged.renameSync(live.path);
       } catch (_) {
         for (final suffix in logs) {
@@ -841,9 +940,9 @@ class BackupService {
 
     // 6. This PC now backs up with the code that was just typed.
     try {
-      await _keys.write(
-        backupKeyName,
+      await _writeKeyEntry(
         Uint8List.fromList([...header.salt, ...root]),
+        header.kdf,
       );
     } catch (_) {
       // The next backup says "no key"; the restore itself is done.
@@ -1156,15 +1255,15 @@ BackupHeader _extract(String src, String dest, int maxSchema) {
   }
 }
 
-Future<int> _runRotate(String folder, int keep) =>
-    Isolate.run(() => _rotate(folder, keep));
+Future<int> _runRotate(String folder, int keep, String keepName) =>
+    Isolate.run(() => _rotate(folder, keep, keepName));
 
 /// Keeps the newest [keep] backups of the app in [folder] and deletes the
 /// older ones. A file counts as the app's only with BOTH a name like
 /// `salon-20261204-103000.sbk` and a valid backup header. Anything else is
 /// never looked at again, never deleted. Oldest by the date in the header,
 /// then by name.
-int _rotate(String folder, int keep) {
+int _rotate(String folder, int keep, String keepName) {
   final mine = <(int, String, File)>[];
   for (final e in Directory(folder).listSync(followLinks: false)) {
     if (e is! File) continue;
@@ -1189,14 +1288,20 @@ int _rotate(String folder, int keep) {
     final c = a.$1.compareTo(b.$1);
     return c != 0 ? c : a.$2.compareTo(b.$2);
   });
+  // The file just made is counted but never removed, whatever date its
+  // header has (a PC clock set back would make it the "oldest").
+  var count = mine.length;
   var removed = 0;
-  while (mine.length - removed > keep) {
+  for (final f in mine) {
+    if (count <= keep) break;
+    if (f.$2 == keepName) continue;
     try {
-      mine[removed].$3.deleteSync();
+      f.$3.deleteSync();
+      count--;
+      removed++;
     } on FileSystemException {
       // Stays; the next backup tries again.
     }
-    removed++;
   }
   return removed;
 }

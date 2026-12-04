@@ -845,6 +845,8 @@ void main() {
           (call) async {
             if (call.method == 'Clipboard.setData') {
               copied = (call.arguments as Map)['text'] as String?;
+            } else if (call.method == 'Clipboard.getData') {
+              return copied == null ? null : <String, dynamic>{'text': copied};
             }
             return null;
           },
@@ -923,6 +925,23 @@ void main() {
           '1',
         );
         expect(e.backup.enabled, 1);
+      });
+
+      testWidgets('"I saved it" takes the code off the clipboard, but leaves '
+          'something else there alone', (tester) async {
+        final e = await atCodeStep(tester);
+        await _tap(tester, _key('su-code-copy'));
+        expect(copied, shown(tester));
+        await _tap(tester, _key('setup-next'));
+        expect(_key('setup-step-backup'), findsOneWidget);
+        expect(copied, '');
+
+        // Something else on the clipboard is not touched.
+        await _tap(tester, _key('setup-back'));
+        expect(e.backup.enabled, 1);
+        copied = 'something the person copied later';
+        await _tap(tester, _key('setup-next'));
+        expect(copied, 'something the person copied later');
       });
 
       testWidgets('the code is not kept in any setting', (tester) async {

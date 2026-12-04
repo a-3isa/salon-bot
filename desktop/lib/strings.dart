@@ -683,7 +683,18 @@ abstract final class S {
   static const bkFolderLocked =
       'مقدرتش أكتب في فولدر النسخ. اختار فولدر تاني.';
   static const bkNoKey =
-      'مفيش كود استرجاع متسجل على الجهاز ده. اعمل كود جديد من الإعدادات.';
+      'مفيش كود استرجاع متسجل على الجهاز ده، فالنسخ الاحتياطية واقفة. '
+      'دوس على "اعمل كود استرجاع جديد" تحت.';
+  static const bkNewCode = 'اعمل كود استرجاع جديد';
+  static const actionNewCode = 'تعمل كود استرجاع جديد';
+  static const bkNewCodeTitle = 'كود استرجاع جديد';
+  static const bkNewCodeWarn =
+      'النسخ الاحتياطية اللي اتعملت قبل كده هتفضل محتاجة الكود القديم بتاعها. '
+      'النسخ الجاية بس هتتفتح بالكود الجديد.';
+  static const bkNewCodeWarnHave =
+      'فيه كود استرجاع متسجل دلوقتي وهيتبدل بالجديد بعد ما تدوس "حفظت الكود". '
+      'احتفظ بالكود القديم عشان نسخك القديمة.';
+  static const bkNewCodeDone = 'الكود الجديد اتسجل';
   static const bkBusy = 'فيه نسخة شغالة دلوقتي. استنى شوية.';
   static const bkFailed = 'مقدرتش أعمل النسخة. جرب تاني.';
   static const actionRestore = 'تسترجع نسخة احتياطية';
@@ -691,7 +702,8 @@ abstract final class S {
   static String bkRestoreFile(String name) => 'الملف: $name';
   static const bkRestoreWarn =
       'كل بيانات الجهاز ده هتتبدل ببيانات النسخة. هنحفظ نسخة من البيانات '
-      'الحالية الأول. بعد الاسترجاع لازم تقفل البرنامج وتفتحه تاني.';
+      'الحالية الأول. بعد الاسترجاع النسخ الجاية بتتفتح بالكود اللي كتبته. '
+      'ولازم تقفل البرنامج وتفتحه تاني.';
   static const bkCode = 'كود الاسترجاع';
   static const bkNeedCode = 'اكتب كود الاسترجاع.';
   static const bkRestoreGo = 'استرجع';

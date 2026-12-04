@@ -51,3 +51,11 @@ app.*.map.json
 # source and its tests are code, not data.
 !/lib/backup/
 !/test/backup/
+
+# Backup files and the databases they hold are customer data.
+*.sbk
+*.db
+*.db.replaced-*
+salon.db.replaced-*
+*.db-wal
+*.db-shm

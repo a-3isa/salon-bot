@@ -761,6 +761,34 @@ void main() {
       },
     );
 
+    test('a PC clock behind the dates of 30 backups never costs the new one '
+        'its file, and the result tells the truth', () async {
+      final e = await _Env.create();
+      addTearDown(e.dispose);
+      await e.seed(sales: 1);
+      for (var i = 0; i < 30; i++) {
+        // Dates in the year 2100: the clock (2026) is far behind them.
+        _fakeBackup(
+          e.backups,
+          'salon-202612${(i + 1).toString().padLeft(2, '0')}-120000.sbk',
+          4102444800 + i * 86400,
+        );
+      }
+      final r = await e.svc.backupNow();
+      expect(r.ok, isTrue);
+      expect(r.file!.existsSync(), isTrue);
+      expect(e.svc.lastGood, e.clock.nowUtc());
+      // 30 files stay: the oldest by date went, never the new one.
+      expect(e.files(), hasLength(30));
+      expect(e.files().map(_name), contains(_name(r.file!)));
+      expect(
+        File('${e.backups.path}/salon-20261201-120000.sbk').existsSync(),
+        isFalse,
+      );
+      // And what is there is a backup that restores.
+      expect(await _countsIn(r.file!, code), await _counts(e.db));
+    });
+
     test(
       'two backups in the same second get two names and both stay',
       () async {
@@ -1124,13 +1152,204 @@ void main() {
         );
         expect(copies, hasLength(1));
         expect(File('${b.app.path}/salon.db').existsSync(), isTrue);
-        // No half-done file is left behind.
+        // No half-done file is left behind: the staging file is
+        // backup-work/restored.db and the whole work folder is gone.
         expect(
-          b.names(b.app).where((n) => n.contains('restore-stage')),
-          isEmpty,
+          File('${b.app.path}/backup-work/restored.db').existsSync(),
+          isFalse,
         );
+        expect(Directory('${b.app.path}/backup-work').existsSync(), isFalse);
       },
     );
+
+    test('the header of a later backup carries the cost the stored key was '
+        'made with, so a new PC opens it with the code', () async {
+      // A backs up with a small cost; B restores that (its key is now the one
+      // from A's header) and runs a service whose own cost is the production
+      // one; B's next backup must still say the small cost.
+      a = await _Env.create(keySeed: 1);
+      addTearDown(a.dispose);
+      await a.seed(sales: 2);
+      final fromA = (await a.svc.backupNow()).file!;
+      final b = await _Env.create(keySeed: 2, withCode: false);
+      addTearDown(b.dispose);
+      await b.seed(sales: 1);
+      final prod = BackupService(db: b.db, keys: b.keys, clock: b.clock);
+      expect(await prod.restore(fromA, code), RestoreResult.ok);
+      await b.reopen();
+      final prod2 = BackupService(db: b.db, keys: b.keys, clock: b.clock);
+      final again = await prod2.backupNow();
+      expect(again.ok, isTrue);
+      expect(
+        BackupHeader.parse(again.file!.readAsBytesSync()).kdf.memoryKiB,
+        fastKdf.memoryKiB,
+      );
+
+      // PC C has only the file and the code.
+      final c = await _Env.create(keySeed: 3, withCode: false);
+      addTearDown(c.dispose);
+      final copy = File('${c.root.path}/b.sbk')
+        ..writeAsBytesSync(again.file!.readAsBytesSync());
+      expect(await c.svc.restore(copy, code), RestoreResult.ok);
+      await c.reopen();
+      expect(await c.rows(), await b.rows());
+    });
+
+    test('a key saved before the cost was kept counts as the production '
+        'cost', () async {
+      final b = await _Env.create(keySeed: 2, withCode: false);
+      addTearDown(b.dispose);
+      await b.seed(sales: 1);
+      final prod = BackupService(db: b.db, keys: b.keys, clock: b.clock);
+      final pending = await prod.prepareRecoveryKey(code);
+      // Only the old kind of entry: salt and root.
+      await b.keys.write('backup', pending.entry);
+      final r = await prod.backupNow();
+      expect(r.ok, isTrue);
+      final h = BackupHeader.parse(r.file!.readAsBytesSync());
+      expect(h.kdf.memoryKiB, BackupKdf.production.memoryKiB);
+      final c = await _Env.create(keySeed: 3, withCode: false);
+      addTearDown(c.dispose);
+      final copy = File('${c.root.path}/b.sbk')
+        ..writeAsBytesSync(r.file!.readAsBytesSync());
+      expect(await c.svc.restore(copy, code), RestoreResult.ok);
+    });
+
+    test('a PC with no recovery key makes a new code: nothing changes until '
+        'it is saved, then backups and a restore on another PC work', () async {
+      final e = await _Env.create(withCode: false);
+      addTearDown(e.dispose);
+      await e.seed(sales: 2);
+      expect((await e.svc.backupNow()).outcome, BackupOutcome.noKey);
+
+      // A code is made and shown, then the app is closed: no key.
+      final newCode = e.svc.newRecoveryCode();
+      final pending = await e.svc.prepareRecoveryKey(newCode);
+      expect(await e.svc.hasRecoveryKey(), isFalse);
+      expect((await e.svc.backupNow()).outcome, BackupOutcome.noKey);
+
+      // "I saved it".
+      await e.svc.commitRecoveryKey(pending);
+      expect(await e.svc.hasRecoveryKey(), isTrue);
+      final r = await e.svc.backupNow();
+      expect(r.ok, isTrue);
+
+      final c = await _Env.create(keySeed: 3, withCode: false);
+      addTearDown(c.dispose);
+      final copy = File('${c.root.path}/e.sbk')
+        ..writeAsBytesSync(r.file!.readAsBytesSync());
+      expect(await c.svc.restore(copy, newCode), RestoreResult.ok);
+      await c.reopen();
+      expect(await c.rows(), await e.rows());
+    });
+
+    test('a new code replaces the old key only when saved; older backups '
+        'still need their old code', () async {
+      final e = await _Env.create();
+      addTearDown(e.dispose);
+      await e.seed(sales: 1);
+      final old = (await e.svc.backupNow()).file!;
+      final newCode = e.svc.newRecoveryCode();
+      final pending = await e.svc.prepareRecoveryKey(newCode);
+      // Not saved yet: backups still use the old code.
+      final still = (await e.svc.backupNow()).file!;
+      final c1 = await _Env.create(keySeed: 3, withCode: false);
+      addTearDown(c1.dispose);
+      final f1 = File('${c1.root.path}/still.sbk')
+        ..writeAsBytesSync(still.readAsBytesSync());
+      expect(await c1.svc.restore(f1, newCode), RestoreResult.wrongCode);
+      await e.svc.commitRecoveryKey(pending);
+      final fresh = (await e.svc.backupNow()).file!;
+      final c2 = await _Env.create(keySeed: 4, withCode: false);
+      addTearDown(c2.dispose);
+      final f2 = File('${c2.root.path}/fresh.sbk')
+        ..writeAsBytesSync(fresh.readAsBytesSync());
+      expect(await c2.svc.restore(f2, code), RestoreResult.wrongCode);
+      expect(await c2.svc.restore(f2, newCode), RestoreResult.ok);
+      // The backup made before still opens with the old code.
+      final c3 = await _Env.create(keySeed: 5, withCode: false);
+      addTearDown(c3.dispose);
+      final f3 = File('${c3.root.path}/old.sbk')
+        ..writeAsBytesSync(old.readAsBytesSync());
+      expect(await c3.svc.restore(f3, code), RestoreResult.ok);
+    });
+
+    test(
+      'the second of two log deletes fails: the first log is put back',
+      () async {
+        final b = await twoPcs(bSales: 2);
+        final bBefore = await b.rows();
+        final live = b.dbFile.path;
+        b.svc.debugStep = (s) {
+          // The database is closed now; give the old file two logs.
+          if (s == 'closed') {
+            File('$live-wal').writeAsBytesSync([1, 2, 3, 4]);
+            File('$live-shm').writeAsBytesSync([5, 6, 7]);
+          }
+          if (s == 'deleting-shm') {
+            throw FileSystemException('no', '$live-shm', OSError('x', 5));
+          }
+        };
+        final r = await b.svc.restore(backup, code);
+        expect(r, RestoreResult.failedRestartNeeded);
+        b.svc.debugStep = null;
+        expect(File('$live-wal').readAsBytesSync(), [1, 2, 3, 4]);
+        expect(File('$live-shm').readAsBytesSync(), [5, 6, 7]);
+        File('$live-wal').deleteSync();
+        File('$live-shm').deleteSync();
+        await b.reopen();
+        expect(await b.rows(), bBefore);
+      },
+    );
+
+    test('the rename itself fails: the old file is still live, its logs are '
+        'back, nothing half-done is left', () async {
+      final b = await twoPcs(bSales: 2);
+      final bBefore = await b.rows();
+      final live = b.dbFile.path;
+      b.svc.debugStep = (s) {
+        if (s == 'closed') {
+          File('$live-wal').writeAsBytesSync([1, 2, 3, 4]);
+          File('$live-shm').writeAsBytesSync([5, 6, 7]);
+        }
+        if (s == 'replacing') {
+          throw FileSystemException('no', live, OSError('x', 5));
+        }
+      };
+      final r = await b.svc.restore(backup, code);
+      expect(r, RestoreResult.failedRestartNeeded);
+      b.svc.debugStep = null;
+      expect(File('$live-wal').readAsBytesSync(), [1, 2, 3, 4]);
+      expect(File('$live-shm').readAsBytesSync(), [5, 6, 7]);
+      // The staging file and the work folder are gone.
+      final work = Directory('${b.app.path}/backup-work');
+      expect(!work.existsSync() || work.listSync().isEmpty, isTrue);
+      expect(File('${work.path}/restored.db').existsSync(), isFalse);
+      File('$live-wal').deleteSync();
+      File('$live-shm').deleteSync();
+      await b.reopen();
+      expect(await b.rows(), bBefore);
+    });
+
+    test('a real sharing violation on the live file fails the swap and keeps '
+        'the old data', () async {
+      final b = await twoPcs(bSales: 2);
+      final bBefore = await b.rows();
+      // Another program holds the live file open: a rename over it is refused.
+      final holder = b.dbFile.openSync();
+      var released = false;
+      void release() {
+        if (!released) holder.closeSync();
+        released = true;
+      }
+
+      addTearDown(release);
+      final r = await b.svc.restore(backup, code);
+      release();
+      expect(r, RestoreResult.failedRestartNeeded);
+      await b.reopen();
+      expect(await b.rows(), bBefore);
+    });
 
     test('a second restore while one runs is refused', () async {
       final b = await twoPcs();

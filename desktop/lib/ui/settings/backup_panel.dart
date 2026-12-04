@@ -13,6 +13,7 @@ import '../theme.dart';
 import '../widgets/dialog_frame.dart';
 import '../widgets/field.dart';
 import '../widgets/lock_dialog.dart';
+import '../widgets/recovery_code_view.dart';
 import '../widgets/sign_button.dart';
 import '../widgets/toast.dart';
 
@@ -65,6 +66,9 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
 
   DateTime? _last;
 
+  /// Whether this PC holds a recovery key (null: not known yet).
+  bool? _hasKey;
+
   /// Set before the first await of a backup or a restore.
   bool _busy = false;
   String? _problem;
@@ -79,7 +83,16 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
     try {
       await _service.refresh();
     } catch (_) {}
-    if (mounted) setState(() => _last = _service.lastGood);
+    bool? hasKey;
+    try {
+      hasKey = await _service.hasRecoveryKey();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _last = _service.lastGood;
+        _hasKey = hasKey;
+      });
+    }
   }
 
   Future<void> _backupNow() async {
@@ -122,25 +135,48 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
       if (!ok || !mounted) return;
       final path = await pick();
       if (path == null || !mounted) return;
-      final result = await showDialog<RestoreResult>(
+      // The dialog shows the restart message itself when the restore closed
+      // the database, so it does not depend on this box still being on
+      // screen when the restore ends.
+      await showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _RestoreDialog(file: File(path), service: service),
+        builder: (_) =>
+            _RestoreDialog(file: File(path), service: service, onExit: exit),
       );
-      if (!mounted) return;
-      if (result == RestoreResult.ok ||
-          result == RestoreResult.failedRestartNeeded) {
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => _RestartDialog(
-            failed: result == RestoreResult.failedRestartNeeded,
-            onExit: exit,
-          ),
-        );
-      }
     } catch (_) {
       if (mounted) setState(() => _problem = S.bkRestoreFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Makes a new recovery code. The password is asked first (whatever is
+  /// open) and again at the "I saved it" press; the key on this PC changes
+  /// only then.
+  Future<void> _newCode() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    final service = _service;
+    final had = _hasKey == true;
+    try {
+      final ok = await askAdmin(context, action: S.actionNewCode);
+      if (!ok || !mounted) return;
+      final saved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _NewCodeDialog(service: service, hadKey: had),
+      );
+      if (saved == true) {
+        if (!mounted) return;
+        setState(() => _hasKey = true);
+        showToast(context, S.bkNewCodeDone);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _problem = S.suCodeFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -166,6 +202,10 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
             key: const ValueKey('bk-last'),
             style: boldStyle(t.ink, 20),
           ),
+          if (_hasKey == false && _problem != S.bkNoKey) ...[
+            const SizedBox(height: 10),
+            ErrorBanner(S.bkNoKey, key: const ValueKey('bk-nokey')),
+          ],
           if (_problem != null) ...[
             const SizedBox(height: 10),
             ErrorBanner(_problem!, key: const ValueKey('bk-problem')),
@@ -190,6 +230,13 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
                 kind: SignKind.outline,
                 onPressed: _busy ? null : _restore,
               ),
+              SignButton(
+                key: const ValueKey('bk-newcode'),
+                label: S.bkNewCode,
+                icon: Icons.vpn_key,
+                kind: SignKind.outline,
+                onPressed: _busy ? null : _newCode,
+              ),
               if (_busy)
                 SizedBox(
                   width: 28,
@@ -208,14 +255,21 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
 }
 
 /// Takes the recovery code for [file], asks the admin password at the
-/// confirming press, and runs the restore. Pops with the result when the
-/// database was closed ([RestoreResult.ok], [RestoreResult.failedRestartNeeded]);
-/// any other answer is shown here and the box stays.
+/// confirming press, and runs the restore. When the database was closed
+/// ([RestoreResult.ok], [RestoreResult.failedRestartNeeded]) the dialog
+/// turns into the restart message itself (it is a route of its own, so it
+/// shows even when the settings page behind it is gone); any other answer is
+/// shown here and the box stays.
 class _RestoreDialog extends StatefulWidget {
-  const _RestoreDialog({required this.file, required this.service});
+  const _RestoreDialog({
+    required this.file,
+    required this.service,
+    required this.onExit,
+  });
 
   final File file;
   final BackupService service;
+  final void Function() onExit;
 
   @override
   State<_RestoreDialog> createState() => _RestoreDialogState();
@@ -227,6 +281,9 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   /// Set before the first await of the confirming press.
   bool _busy = false;
   String? _error;
+
+  /// Set when the database was closed: the restart message shows.
+  RestoreResult? _closed;
 
   @override
   void dispose() {
@@ -263,7 +320,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
     if (!mounted) return;
     if (result == RestoreResult.ok ||
         result == RestoreResult.failedRestartNeeded) {
-      Navigator.of(context).pop(result);
+      setState(() => _closed = result);
       return;
     }
     setState(() {
@@ -274,6 +331,13 @@ class _RestoreDialogState extends State<_RestoreDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final closed = _closed;
+    if (closed != null) {
+      return _RestartDialog(
+        failed: closed == RestoreResult.failedRestartNeeded,
+        onExit: widget.onExit,
+      );
+    }
     final t = context.sign;
     final name = widget.file.uri.pathSegments.isEmpty
         ? widget.file.path
@@ -362,6 +426,152 @@ class _RestartDialog extends StatelessWidget {
             kind: SignKind.main,
             onPressed: onExit,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A new recovery code: made when the dialog opens, shown large, and saved as
+/// this PC's key only at the "I saved it" press (after the password is asked
+/// again). Closing it any other way changes nothing. The code is never
+/// stored readable or logged, and leaves the clipboard when the dialog ends.
+class _NewCodeDialog extends StatefulWidget {
+  const _NewCodeDialog({required this.service, required this.hadKey});
+
+  final BackupService service;
+  final bool hadKey;
+
+  @override
+  State<_NewCodeDialog> createState() => _NewCodeDialogState();
+}
+
+class _NewCodeDialogState extends State<_NewCodeDialog> {
+  String? _code;
+  PendingRecoveryKey? _pending;
+  String? _error;
+
+  /// Set before the first await of the "I saved it" press.
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
+
+  Future<void> _prepare() async {
+    try {
+      final code = widget.service.newRecoveryCode();
+      final pending = await widget.service.prepareRecoveryKey(code);
+      if (!mounted) return;
+      setState(() {
+        _code = code;
+        _pending = pending;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = S.suCodeFailed);
+    }
+  }
+
+  Future<void> _saved() async {
+    final pending = _pending;
+    final code = _code;
+    if (_busy || pending == null || code == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final service = widget.service;
+    var saved = false;
+    try {
+      // Asked again here, whatever was opened before.
+      final ok = await askAdmin(context, action: S.actionNewCode);
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _busy = false);
+        return;
+      }
+      await service.commitRecoveryKey(pending);
+      saved = true;
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = S.suCodeFailed;
+        });
+      }
+      return;
+    }
+    await clearClipboardIfCode(code);
+    if (mounted && saved) Navigator.of(context).pop(true);
+  }
+
+  Future<void> _cancel() async {
+    final code = _code;
+    if (code != null) await clearClipboardIfCode(code);
+    if (mounted) Navigator.of(context).pop(false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.sign;
+    final code = _code;
+    return PopScope(
+      canPop: false,
+      child: DialogFrame(
+        key: const ValueKey('newcode-dialog'),
+        title: S.bkNewCodeTitle,
+        subtitle: S.suCodeHint,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(S.bkNewCodeWarn, style: boldStyle(t.ink, 17)),
+            if (widget.hadKey) ...[
+              const SizedBox(height: 8),
+              Text(
+                S.bkNewCodeWarnHave,
+                key: const ValueKey('bk-newcode-have'),
+                style: boldStyle(t.ink, 17),
+              ),
+            ],
+            const SizedBox(height: 14),
+            if (code != null) RecoveryCodeView(code: code, enabled: !_busy),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              ErrorBanner(_error!, key: const ValueKey('bk-newcode-error')),
+            ],
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SignButton(
+                  key: const ValueKey('bk-newcode-saved'),
+                  label: S.suCodeSaved,
+                  icon: Icons.check,
+                  kind: SignKind.main,
+                  onPressed: (_busy || _pending == null) ? null : _saved,
+                ),
+                SignButton(
+                  key: const ValueKey('bk-newcode-cancel'),
+                  label: S.back,
+                  kind: SignKind.outline,
+                  onPressed: _busy ? null : _cancel,
+                ),
+                if (_busy)
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 4,
+                      color: t.tag,
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );

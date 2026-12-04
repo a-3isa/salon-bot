@@ -8,6 +8,7 @@ import 'package:salon_desk/strings.dart';
 import 'package:salon_desk/ui/providers.dart';
 import 'package:salon_desk/ui/settings/backup_panel.dart';
 import 'package:salon_desk/ui/theme.dart';
+import 'package:salon_desk/ui/widgets/sign_button.dart';
 
 import 'helpers.dart';
 
@@ -287,6 +288,173 @@ void main() {
     expect(h.backup.stops, greaterThanOrEqualTo(1));
   });
 
+  group('the new recovery code action', () {
+    String? clip;
+
+    /// A clipboard the test can look at.
+    void fakeClipboard(WidgetTester tester) {
+      clip = null;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            clip = (call.arguments as Map)['text'] as String?;
+          } else if (call.method == 'Clipboard.getData') {
+            return clip == null ? null : <String, dynamic>{'text': clip};
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+    }
+
+    String shown(WidgetTester tester) =>
+        tester.widget<SelectableText>(_key('su-code')).data!;
+
+    testWidgets('a PC with no key says so, and the action shows a code that '
+        'is saved only at "I saved it", after the password again', (
+      tester,
+    ) async {
+      fakeClipboard(tester);
+      final h = await pumpApp(tester);
+      await _openSettings(tester);
+      expect(find.text(S.bkNoKey), findsOneWidget);
+      expect(h.backup.hasKey, isFalse);
+
+      await _tap(tester, _key('bk-newcode'));
+      // The password is asked first, whatever is open.
+      await _password(tester, testPassword);
+      expect(_key('newcode-dialog'), findsOneWidget);
+      expect(h.backup.prepared, 1);
+      expect(h.backup.committed, 0);
+      expect(_key('bk-newcode-have'), findsNothing);
+      expect(find.text(S.bkNewCodeWarn), findsOneWidget);
+      expect(shown(tester).replaceAll('-', ''), h.backup.preparedFor);
+
+      // Copy puts it on the clipboard.
+      await _tap(tester, _key('su-code-copy'));
+      expect(clip, shown(tester));
+      // Print goes to the receipt printer.
+      await _tap(tester, _key('su-code-print'));
+      expect(h.printer.calls, 1);
+      expect(h.slips, hasLength(1));
+
+      // "I saved it" asks the password again; nothing is saved before it.
+      await _tap(tester, _key('bk-newcode-saved'));
+      expect(_key('admin-dialog'), findsOneWidget);
+      expect(h.backup.committed, 0);
+      await _password(tester, testPassword);
+      expect(h.backup.committed, 1);
+      expect(_key('newcode-dialog'), findsNothing);
+      // The code is gone from the clipboard, the note is gone, the toast says.
+      expect(clip, '');
+      expect(find.text(S.bkNoKey), findsNothing);
+      expect(find.text(S.bkNewCodeDone), findsOneWidget);
+      await _flushToast(tester);
+    });
+
+    testWidgets('closing the dialog before "I saved it" saves nothing and '
+        'takes the code off the clipboard', (tester) async {
+      fakeClipboard(tester);
+      final h = await pumpApp(tester);
+      await _openSettings(tester);
+      await _tap(tester, _key('bk-newcode'));
+      await _password(tester, testPassword);
+      await _tap(tester, _key('su-code-copy'));
+      expect(clip, isNotEmpty);
+      await _tap(tester, _key('bk-newcode-cancel'));
+      expect(_key('newcode-dialog'), findsNothing);
+      expect(h.backup.committed, 0);
+      expect(h.backup.hasKey, isFalse);
+      expect(find.text(S.bkNoKey), findsOneWidget);
+      expect(clip, '');
+      // A refused password at the saving press saves nothing either.
+      await _tap(tester, _key('bk-newcode'));
+      await _password(tester, testPassword);
+      await _tap(tester, _key('bk-newcode-saved'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settleApp(tester);
+      expect(h.backup.committed, 0);
+      expect(_key('newcode-dialog'), findsOneWidget);
+      await _tap(tester, _key('bk-newcode-cancel'));
+    });
+
+    testWidgets('a key that already exists is replaced with an extra warning, '
+        'and a double press saves once', (tester) async {
+      fakeClipboard(tester);
+      final h = await pumpApp(tester);
+      h.backup.hasKey = true;
+      await _openSettings(tester);
+      expect(find.text(S.bkNoKey), findsNothing);
+      await _tap(tester, _key('bk-newcode'));
+      await _password(tester, testPassword);
+      expect(_key('bk-newcode-have'), findsOneWidget);
+      await tester.tap(_key('bk-newcode-saved'));
+      await tester.tap(_key('bk-newcode-saved'), warnIfMissed: false);
+      await tester.pump();
+      await _password(tester, testPassword);
+      expect(h.backup.committed, 1);
+      await _flushToast(tester);
+    });
+
+    testWidgets('a code that cannot be prepared says so and cannot be saved', (
+      tester,
+    ) async {
+      fakeClipboard(tester);
+      final h = await pumpApp(tester);
+      h.backup.prepareError = StateError('x');
+      await _openSettings(tester);
+      await _tap(tester, _key('bk-newcode'));
+      await _password(tester, testPassword);
+      expect(find.text(S.suCodeFailed), findsOneWidget);
+      expect(_key('su-code'), findsNothing);
+      expect(
+        tester.widget<SignButton>(_key('bk-newcode-saved')).onPressed,
+        isNull,
+      );
+      await _tap(tester, _key('bk-newcode-cancel'));
+      expect(h.backup.committed, 0);
+    });
+  });
+
+  testWidgets('the restart message shows even when the settings page is gone '
+      'before the restore ends', (tester) async {
+    final h = await pumpApp(
+      tester,
+      overrides: [
+        backupFilePickerProvider.overrideWithValue(() async => r'C:\b\s.sbk'),
+      ],
+    );
+    await _openSettings(tester);
+    h.backup.gate = Completer<void>();
+    await _tap(tester, _key('bk-restore'));
+    await _type(tester, 'bk-code', 'ABCDEFGHJKLMNPQRSTUV');
+    await _tap(tester, _key('bk-confirm'));
+    await tester.enterText(_key('admin-password'), testPassword);
+    await tester.tap(_key('admin-submit'));
+    await tester.pump();
+    await pumpUntilGone(tester, _key('admin-dialog'));
+    expect(h.backup.restores, 1);
+
+    // While the restore runs the idle lock takes the person away from the
+    // settings page: the box is gone.
+    h.clock.now = h.clock.now.add(const Duration(minutes: 5, seconds: 1));
+    await tester.pump(const Duration(seconds: 6));
+    expect(_key('backup-section'), findsNothing);
+
+    h.backup.gate!.complete();
+    await settleApp(tester);
+    expect(_key('restart-dialog'), findsOneWidget);
+    expect(find.text(S.bkRestartText), findsOneWidget);
+    await _tap(tester, _key('bk-exit'));
+    expect(h.backup.exits, 1);
+  });
+
   for (final theme in SignTheme.names) {
     testWidgets('the backup box and its dialogs fit at 1440x900 in $theme', (
       tester,
@@ -325,6 +493,26 @@ void main() {
       expect(_key('restart-dialog'), findsOneWidget);
       expect(find.text(S.bkRestartFailedText), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the new recovery code dialog fits at 1440x900 in $theme', (
+      tester,
+    ) async {
+      final h = await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        theme: theme,
+      );
+      h.backup.hasKey = true;
+      await _openSettings(tester);
+      await _tap(tester, _key('bk-newcode'));
+      await _password(tester, testPassword);
+      expect(_key('newcode-dialog'), findsOneWidget);
+      expect(_key('bk-newcode-have'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _tap(tester, _key('su-code-print'));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, _key('bk-newcode-cancel'));
     });
   }
 }
