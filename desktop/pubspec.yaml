@@ -26,6 +26,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   flutter_lints: ^6.0.0
   drift_dev: 2.35.3
   build_runner: ^2.15.1
@@ -50,3 +52,30 @@ flutter:
           weight: 500
         - asset: assets/fonts/Tajawal-Bold.ttf
           weight: 700
+
+# Windows installer (dart run msix:create). See README.md, "Build the installer".
+# Nothing here is a secret: the certificate itself stays on the owner's PC.
+msix_config:
+  # "Salon Desk" is a working name: needs the owner's product name.
+  display_name: Salon Desk
+  # Shown as the publisher in the installer. Needs the owner's name.
+  publisher_display_name: OWNER NAME HERE
+  identity_name: SalonDesk.Offline
+  msix_version: 0.1.0.0
+  languages: ar
+  # No "capabilities" line on purpose. The app needs no internet, no folders
+  # outside its own and no devices: the file picker, the printer and the
+  # password lock (Windows DPAPI) all work as a normal desktop program, which
+  # the tool grants with runFullTrust by itself. Do not add internetClient.
+  #
+  # The owner's signing certificate. Put the file outside this folder, never
+  # commit it, and keep its password out of this file (pass it on the command
+  # line, see README.md):
+  # certificate_path: D:/keys/owner-certificate.pfx
+  #
+  # The publisher is read from the certificate. Set it only when it is not
+  # signed here, and it must then be exactly the certificate subject:
+  # publisher: CN=OWNER NAME HERE
+  #
+  # Never let the tool put a certificate into this PC's trusted list.
+  install_certificate: false

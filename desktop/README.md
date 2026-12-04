@@ -1,17 +1,200 @@
-# salon_desk
+# Salon Desk (working name)
 
-A new Flutter project.
+This file is for the owner. It says how to build the app, make a license for a
+customer, set up a customer's PC, and what to do when something goes wrong.
 
-## Getting Started
+The product name "Salon Desk" is only a working name. **Needs the owner's
+product name.** It is used in `pubspec.yaml` (the `msix_config` block).
 
-This project is a starting point for a Flutter application.
+## What the app is
 
-A few resources to get you started if this is your first Flutter project:
+A Windows program for a barber salon. It runs on one PC, with no internet:
+bookings, payments and receipts, the cash drawer, barber shares and salaries,
+and backups. All words on screen are Arabic, right to left. Money is kept in
+whole piastres, and nothing is ever deleted: a change or a cancel adds new rows
+and keeps the old ones.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+All data is in one encrypted file on the PC. The key is locked to that Windows
+user by Windows itself.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Build the app
+
+You need Flutter and Visual Studio with the "Desktop development with C++"
+part, on Windows.
+
+1. Open a terminal in the `desktop` folder.
+2. `flutter pub get`
+3. `flutter test --reporter compact` and `flutter analyze` must both be clean.
+4. `flutter build windows` makes the program in
+   `build\windows\x64\runner\Release`.
+
+Before a real build, put in your own license key (see "License" below). The key
+that is in the code now is a throw-away one: no license can be made for it.
+
+## Build the installer
+
+You need the signing certificate (a `.pfx` file) and the Windows SDK (it has
+the `signtool` program). The certificate is yours: keep it outside the project
+folder. Git ignores `*.pfx`, `*.cer`, `*.key` and `*.msix`, but do not rely on
+that: never copy them into the project.
+
+1. In `pubspec.yaml`, block `msix_config`, set `publisher_display_name` to your
+   name. Check `display_name` (the product name).
+2. Run (the part after `--certificate-password` is the password of your
+   certificate, typed by you each time; do not write it into any file):
+
+       dart run msix:create --certificate-path C:\keys\owner.pfx --certificate-password <password> --install-certificate false
+
+3. The installer is `build\windows\x64\runner\Release\salon_desk.msix`.
+4. For a new version, raise `version` and `msix_version` in `pubspec.yaml`
+   (for example `0.1.1+2` and `0.1.1.0`) and also `appVersion` in
+   `lib/backup/backup_service.dart` (same text as `version`). The app makes a
+   backup the first time it starts with a different `appVersion`.
+
+The app asks Windows for no special rights (no internet, no devices). The
+installer only lists "run as a normal desktop program".
+
+## License
+
+Every PC needs a license file made by you. Nothing here is done by the app
+itself, and the private key never goes to a customer.
+
+**Once, before the first real build:**
+
+1. `dart run tool/make_keys.dart C:\keys\salon.key`
+2. It prints a public key. Paste it into `lib/security/public_key.dart`
+   (the `licensePublicKeyBase64` line), then build.
+3. Back up `C:\keys\salon.key` in two places. Without it no license and no
+   password reset code can ever be made again. **Never commit it, never send
+   it, never put it in the project folder.**
+
+**For each customer PC:**
+
+1. Start the app on that PC. The license screen shows the PC number (16
+   letters and digits).
+2. Run `dart run tool/make_license.dart C:\keys\salon.key new "Salon name" offline <PC number> license.json`
+   (use the word `new` for a new salon). To bring an old salon to a new PC, use
+   its old tenant id instead of `new`, or the old data will not open.
+3. On the PC, choose `license.json` on the license screen. One file works on
+   that one PC only.
+
+## Set up a customer PC
+
+1. Install the app (see "Install" below).
+2. Start it and give the license (above).
+3. Go through the setup screens: salon name and look, opening hours, barbers
+   and their pay (a percentage or a fixed monthly salary), services and prices,
+   printer, admin password, backup folder.
+4. At the last step the app shows the **recovery code** once. Print it with the
+   slip button. Tell the customer: keep this paper in a safe place. It is the
+   only way to open the backups on another PC, and it is never shown again.
+5. Make a first backup with the button, and check the file is in the folder.
+6. Print the test page on the real printer.
+
+Install on the customer PC (you do this yourself, as you do every setup): the
+installer is signed with your own certificate, so Windows must trust it first.
+Import the certificate (the `.cer` file, never the `.pfx`) into "Trusted
+People" for this PC as an administrator, then double-click the `.msix`.
+
+## Forgotten admin password
+
+The password stops the staff from changing or cancelling money. If the
+customer forgets it:
+
+1. At the password box the customer chooses "نسيت كلمة السر". The screen shows a
+   request number (groups of letters). Keep that screen open.
+2. The customer reads you the request number and the PC number (the license
+   screen shows it).
+3. Run `dart run tool/make_reset.dart C:\keys\salon.key <request number> <PC number>`
+   and send the printed code.
+4. The customer types the code and a new password. The code works once, on that
+   PC, for that request only. If the screen was closed, the request number
+   changes and you need a new code.
+
+## Backup and restore
+
+- The app makes a backup every day by itself, and also the first time it starts
+  after an update. The newest 30 are kept. The file ends in `.sbk` and is
+  locked with the recovery code.
+- A manual backup: Settings, then the backup section, then "اعمل نسخة دلوقتي".
+- If the folder is a USB stick and it is out, the app says so. Put it back.
+- **Restore** (a new PC, or bad data): install the app, give the license
+  (the same salon: the license must carry the old tenant id), then in the
+  backup section choose "استرجع من نسخة", pick the `.sbk` file and type the
+  recovery code. The app first saves a copy of what is on the PC, then
+  replaces the data and asks to be started again. A wrong code, a damaged
+  file, a newer file or another salon's file is refused and changes nothing.
+- If the customer lost the recovery code but the old PC still works: in the
+  backup section make a new recovery code. Old backups still need the old
+  code, so make a new backup right after and keep the new paper.
+- Lost PC and lost code: the backups cannot be opened. Say this clearly when
+  you hand over the paper.
+
+## Updates
+
+1. Build the new installer with a higher version (see "Build the installer").
+2. Install it over the old one (double-click). Windows keeps the data.
+3. At the first start the app makes a backup before anything else is done, if
+   a backup folder is set up. Check that a new `.sbk` file appeared.
+4. The app refuses a data file made by a NEWER version than itself, and says
+   so. Never install an older version over a newer one.
+5. Never uninstall to update. The data is in `%LOCALAPPDATA%\SalonDesk`. For
+   an installed (msix) program Windows may keep that folder inside the
+   program's own space and delete it on uninstall. This is not checked yet:
+   see step 5 of the by-hand list below.
+
+**Note for the first change of the database layout (schema 2):** the backup of
+an update currently runs after the database has opened. A migration that
+changes tables would already have run by then. So the first migration must
+copy the data file (or make a backup) BEFORE it changes anything, and must not
+run if that copy fails. This is not built yet.
+
+## Before the first sale to a customer
+
+These checks need a person and a real PC, so they are done by hand. Tick each
+one. The automatic checks (`flutter test`, `flutter analyze` and
+`flutter test integration_test -d windows`) already pass; they do not replace
+these.
+
+1. Build the installer as above, signed with your certificate.
+2. Install it on a clean test PC (certificate trusted first). The app starts.
+3. Go through setup, enter some data: 2 barbers, 3 bookings, 3 payments (cash,
+   card, one with a discount), make a backup.
+4. Build a newer version (raise the version numbers) and install it over the
+   old one. Check: the app starts, all the data is still there, and a new
+   `.sbk` backup file was made first.
+5. Try to install the old version over the newer one. Windows should refuse. If
+   it does not, the app must show the "newer file" message and not change data.
+6. Take a screenshot of every screen at the small and the large window size
+   (1366 by 768 and 1920 by 1080) and compare each with `mockup/index.html`:
+   bookings, pay, cuts list, money, staff, settings, setup, license, lock,
+   forgotten password, backup, receipt. Note every difference and fix it.
+7. Turn the internet off (unplug or airplane mode). Make a booking, take a
+   payment, change the admin password with a reset code. All must work.
+8. Print a receipt, a day slip, a salary slip and the test page on the real 80
+   mm printer. Check the Arabic is the right way round, not cut at the sides,
+   and the paper cuts where it should.
+9. Restore a backup on a second PC with the recovery code. The data must match.
+10. Uninstall the app on the test PC (after a backup), install again and see if
+    the data is still there. Find where `salon.db` really is (under
+    `%LOCALAPPDATA%\SalonDesk` or under `%LOCALAPPDATA%\Packages`). If it is
+    removed with the app, tell the developer before any customer install.
+
+## Needed from the owner
+
+| What | Why | State |
+|---|---|---|
+| Product name | Shown in the installer and the window; `display_name` and `identity_name` in `pubspec.yaml` | Needs the owner's product name ("Salon Desk" is a placeholder) |
+| Publisher name | `publisher_display_name` in `pubspec.yaml` | Needs the owner's name |
+| Signing certificate (`.pfx`) | Signs the installer. A self-made one works, since you do every setup | Needs the owner |
+| Real 80 mm printer | The by-hand printer check (step 8 above) | Needs the owner |
+| Real license key | Run `make_keys` once and paste the public key into `lib/security/public_key.dart` | Needs the owner |
+
+## For developers
+
+The automatic whole-day check is `integration_test/full_day_test.dart`: setup,
+three bookings, three payments (cash, card, instapay, one discount), an edit,
+a cancel, an expense, an advance, salaries, closing the day, a backup and a
+restore, with every expected number worked out by hand in the file. Run it with
+`flutter test integration_test -d windows` (it opens the app window for a few
+seconds). Its backup uses a cheap key cost on purpose.
