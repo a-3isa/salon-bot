@@ -182,6 +182,8 @@ abstract final class EditProblem {
 }
 
 const _methods = {'cash', 'card', 'instapay', 'wallet'};
+final _allDigits = RegExp(r'^\d+$');
+String _noZeros(String n) => n.replaceFirst(RegExp(r'^0+'), '');
 final _dayText = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
 /// The cuts list, and edits, cancels and product refunds.
@@ -260,7 +262,9 @@ class CutRepo {
   /// (a payment row dated today). False: no payment, the receipt shows what
   /// is owed. A change of [CutEdit.method] always moves the money already
   /// paid (minus it in the old method, plus it in the new one).
-  /// [newReceipt] adds a receipt that replaces the sale's latest one.
+  /// [newReceipt] adds a receipt that replaces the sale's latest one. The
+  /// sale's own time (sale.at) is never changed, so a replacement receipt
+  /// prints the sale's original time.
   Future<EditResult> edit(
     String id,
     CutEdit e, {
@@ -309,7 +313,6 @@ class CutRepo {
     await _writeSale(
       sale.id,
       total: plan.newTotal,
-      discount: plan.newDiscount,
       customerId: plan.customerChanged ? customerId : null,
     );
     if (plan.customerChanged) {
@@ -328,10 +331,12 @@ class CutRepo {
         net += m.value;
         await _addPayment(sale.id, today, m.key, -m.value);
       }
-      final into = net + (settled ? diff : 0);
+      final into =
+          net + (settled ? _settleAmount(diff, net, plan.newTotal) : 0);
       if (into != 0) await _addPayment(sale.id, today, e.method, into);
-    } else if (settled && diff != 0) {
-      await _addPayment(sale.id, today, oldMethod, diff);
+    } else if (settled) {
+      final amount = _settleAmount(diff, _sum(pays), plan.newTotal);
+      if (amount != 0) await _addPayment(sale.id, today, oldMethod, amount);
     }
 
     await _writeHistory(
@@ -430,7 +435,7 @@ class CutRepo {
           StockMovesCompanion.insert(
             productId: item.refId,
             qty: 1,
-            reason: 'refund',
+            reason: 'refund: ${reason.trim()}',
             saleId: Value(sale.id),
             date: today,
           ),
@@ -487,11 +492,13 @@ class CutRepo {
       final numbers = receipts[cut.saleId] ?? const <String>[];
       final method = methods[cut.saleId] ?? 'cash';
       if (f.method != null && f.method != method) continue;
-      if (needle != null &&
-          needle.isNotEmpty &&
-          !name.toLowerCase().contains(needle) &&
-          !numbers.any((n) => n.contains(needle))) {
-        continue;
+      if (needle != null && needle.isNotEmpty) {
+        // Digits find a receipt number exactly (leading zeros ignored),
+        // anything else finds a customer name.
+        final hit = _allDigits.hasMatch(needle)
+            ? numbers.any((n) => _noZeros(n) == _noZeros(needle))
+            : name.toLowerCase().contains(needle);
+        if (!hit) continue;
       }
       rows.add(
         CutRow(
@@ -617,7 +624,7 @@ class CutRepo {
         : cut.share;
 
     final subtotal = await _subtotal(sale.id) - item.price + e.price;
-    final newDiscount = sale.discount < subtotal ? sale.discount : subtotal;
+    final applied = sale.discount < subtotal ? sale.discount : subtotal;
 
     var newAt = cut.at;
     if (cut.date != e.date || oldMinute != e.minuteOfDay) {
@@ -639,8 +646,7 @@ class CutRepo {
       customerChanged: customer.name != e.customerName.trim(),
       newShare: newShare,
       newRuleJson: newRuleJson,
-      newDiscount: newDiscount,
-      newTotal: subtotal - newDiscount,
+      newTotal: subtotal - applied,
       newAt: newAt,
       newServiceName: service.name,
       oldSnapshot: _snapshot(
@@ -727,28 +733,41 @@ class CutRepo {
   Future<void> _writeSale(
     String saleId, {
     required int total,
-    required int discount,
     String? customerId,
   }) => (_db.update(_db.sales)..where((s) => s.id.equals(saleId))).write(
     SalesCompanion(
       total: Value(total),
-      discount: Value(discount),
       customerId: customerId == null ? const Value.absent() : Value(customerId),
     ),
   );
 
-  /// Switches the sale line off and lowers the sale. Returns the amount to
-  /// pay back (old total minus new total, never below 0).
+  /// Switches the sale line off and lowers the sale total. The agreed
+  /// discount stays on the sale; the part that applies is capped to what is
+  /// left. Returns the amount to pay back: old total minus new total, but
+  /// never more than what was really paid beyond the new total.
   Future<int> _removeLine(Sale sale, SaleItem item) async {
     await (_db.update(_db.saleItems)..where((i) => i.id.equals(item.id))).write(
       const SaleItemsCompanion(active: Value(false)),
     );
     final subtotal = await _subtotal(sale.id);
-    final discount = sale.discount < subtotal ? sale.discount : subtotal;
-    final total = subtotal - discount;
-    await _writeSale(sale.id, total: total, discount: discount);
-    final refund = sale.total - total;
-    return refund > 0 ? refund : 0;
+    final applied = sale.discount < subtotal ? sale.discount : subtotal;
+    final total = subtotal - applied;
+    await _writeSale(sale.id, total: total);
+    final paid = _sum(await _payments(sale.id));
+    return _settleAmount(total - sale.total, paid, total).abs();
+  }
+
+  int _sum(List<Payment> pays) => pays.fold<int>(0, (a, p) => a + p.amount);
+
+  /// The payment that settles a total change of [diff] now. A rise is the
+  /// whole rise. A drop pays back only the money really received beyond the
+  /// new total ([paid] is the net of all payment rows), so an earlier unpaid
+  /// debt is never refunded.
+  int _settleAmount(int diff, int paid, int newTotal) {
+    if (diff >= 0) return diff;
+    final back = paid - newTotal;
+    final cap = back > 0 ? back : 0;
+    return -(-diff < cap ? -diff : cap);
   }
 
   Future<void> _refundPayment(String saleId, int amount) async {
@@ -842,7 +861,6 @@ class _Plan {
     required this.customerChanged,
     required this.newShare,
     required this.newRuleJson,
-    required this.newDiscount,
     required this.newTotal,
     required this.newAt,
     required this.newServiceName,
@@ -853,7 +871,7 @@ class _Plan {
   final Sale sale;
   final List<FieldChange> changes;
   final bool customerChanged;
-  final int newShare, newDiscount, newTotal;
+  final int newShare, newTotal;
   final String newRuleJson, newServiceName;
   final DateTime newAt;
   final Map<String, Object?> oldSnapshot;

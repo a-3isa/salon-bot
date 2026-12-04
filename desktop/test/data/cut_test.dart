@@ -377,7 +377,7 @@ void main() {
     );
     r = await sales.receipt(paid.receiptId);
     expect([r.total, r.owed], [18000, 0]);
-    expect(r.change, 5000);
+    expect([r.given, r.change], [18000, 0]);
 
     // Settled decrease: money went back, nothing owed.
     await ok(
@@ -654,7 +654,7 @@ void main() {
     // The discount cannot exceed what is left, so the total is 0, not below.
     final s = await saleOf(big.saleId);
     expect(s.total, 0);
-    expect(s.discount, 10000);
+    expect(s.discount, 15000, reason: 'the agreed discount is kept');
     expect((await payments(big.saleId)).last.amount, -5000);
     final net = (await payments(
       big.saleId,
@@ -778,5 +778,256 @@ void main() {
       [15000],
       [17000],
     ]);
+  });
+
+  group('fix round 1', () {
+    Future<int> net(String saleId) async =>
+        (await payments(saleId)).fold<int>(0, (a, p) => a + p.amount);
+
+    test('unsettled raise then cancel refunds only what was paid', () async {
+      final paid = await pay([service(cutService, 15000)]);
+      final id = await cutIdOf(paid);
+      await ok(
+        repo.edit(
+          id,
+          ed(price: 20000),
+          reason: 'raise',
+          settled: false,
+          newReceipt: false,
+        ),
+      );
+      await ok(repo.cancel(id, reason: 'cancel it'));
+      expect((await payments(paid.saleId)).last.amount, -15000);
+      expect(await net(paid.saleId), 0);
+      expect((await saleOf(paid.saleId)).total, 0);
+      final r = await sales.receipt(paid.receiptId);
+      expect([r.owed, r.change, r.given], [0, 0, 0]);
+    });
+
+    test('product refund never pays back money not received', () async {
+      final paid = await pay([
+        service(cutService, 10000),
+        CartItem(kind: 'product', refId: product, name: 'shampoo', price: 5000),
+      ]);
+      final id = await cutIdOf(paid, price: 10000);
+      await ok(
+        repo.edit(
+          id,
+          ed(price: 20000),
+          reason: 'raise',
+          settled: false,
+          newReceipt: false,
+        ),
+      );
+      final item = await (db.select(
+        db.saleItems,
+      )..where((i) => i.kind.equals('product'))).getSingle();
+      await ok(repo.refundProduct(item.id, reason: 'bad bottle'));
+      // total 25000 -> 20000, paid 15000: nothing is paid back, 5000 still owed.
+      expect(await net(paid.saleId), 15000);
+      expect((await saleOf(paid.saleId)).total, 20000);
+      expect((await sales.receipt(paid.receiptId)).owed, 5000);
+      expect(
+        (await db.select(db.stockMoves).get()).map((m) => m.qty).toList()
+          ..sort(),
+        [-1, 1],
+      );
+      final move = (await db.select(db.stockMoves).get()).firstWhere(
+        (m) => m.qty == 1,
+      );
+      expect(move.reason, 'refund: bad bottle');
+    });
+
+    test(
+      'settled drop after an unsettled debt pays back only what was paid',
+      () async {
+        final paid = await pay([service(cutService, 15000)]);
+        final id = await cutIdOf(paid);
+        await ok(
+          repo.edit(
+            id,
+            ed(price: 20000),
+            reason: 'raise',
+            settled: false,
+            newReceipt: false,
+          ),
+        );
+        await ok(
+          repo.edit(
+            id,
+            ed(price: 12000),
+            reason: 'drop',
+            settled: true,
+            newReceipt: false,
+          ),
+        );
+        expect((await payments(paid.saleId)).last.amount, -3000);
+        expect(await net(paid.saleId), 12000);
+        expect((await sales.receipt(paid.receiptId)).owed, 0);
+      },
+    );
+
+    test(
+      'settled raise after an unsettled raise pays the price difference',
+      () async {
+        final paid = await pay([service(cutService, 15000)]);
+        final id = await cutIdOf(paid);
+        await ok(
+          repo.edit(
+            id,
+            ed(price: 20000),
+            reason: 'raise',
+            settled: false,
+            newReceipt: false,
+          ),
+        );
+        await ok(
+          repo.edit(
+            id,
+            ed(price: 25000),
+            reason: 'raise',
+            settled: true,
+            newReceipt: false,
+          ),
+        );
+        expect(await net(paid.saleId), 20000);
+        expect((await sales.receipt(paid.receiptId)).owed, 5000);
+      },
+    );
+
+    test('an edit never lowers the agreed discount for good', () async {
+      final paid = await pay([service(cutService, 10000)], discount: 3000);
+      final id = await cutIdOf(paid);
+      await ok(
+        repo.edit(
+          id,
+          ed(price: 2000),
+          reason: 'went down',
+          settled: true,
+          newReceipt: false,
+        ),
+      );
+      var s = await saleOf(paid.saleId);
+      expect([s.total, s.discount], [0, 3000]);
+      expect((await sales.receipt(paid.receiptId)).discount, 2000);
+      await ok(
+        repo.edit(
+          id,
+          ed(price: 10000),
+          reason: 'went up',
+          settled: true,
+          newReceipt: false,
+        ),
+      );
+      s = await saleOf(paid.saleId);
+      expect([s.total, s.discount], [7000, 3000]);
+      expect(await net(paid.saleId), 7000);
+    });
+
+    test(
+      'receipt math with given above total and later payment rows',
+      () async {
+        final a = await pay([service(cutService, 15000)], given: 20000);
+        final ida = await cutIdOf(a);
+        await ok(
+          repo.edit(
+            ida,
+            ed(price: 10000),
+            reason: 'drop',
+            settled: false,
+            newReceipt: false,
+          ),
+        );
+        var r = await sales.receipt(a.receiptId);
+        expect([r.given, r.change, r.owed], [15000, 5000, 0]);
+
+        final b = await pay([service(cutService, 15000)], given: 20000);
+        final idb = await cutIdOf(b);
+        await ok(
+          repo.edit(
+            idb,
+            ed(price: 20000, method: 'card'),
+            reason: 'both',
+            settled: false,
+            newReceipt: false,
+          ),
+        );
+        r = await sales.receipt(b.receiptId);
+        expect([r.total, r.given, r.change, r.owed], [20000, 15000, 0, 5000]);
+        expect(
+          r.methodLabel,
+          isNot(equals((await sales.receipt(a.receiptId)).methodLabel)),
+        );
+
+        await ok(repo.cancel(idb, reason: 'cancel it'));
+        r = await sales.receipt(b.receiptId);
+        expect([r.given, r.change, r.owed], [0, 0, 0]);
+      },
+    );
+
+    test('unsettled edit with a method change moves the money paid', () async {
+      final paid = await pay([service(cutService, 15000)]);
+      await ok(
+        repo.edit(
+          await cutIdOf(paid),
+          ed(method: 'card'),
+          reason: 'card',
+          settled: false,
+          newReceipt: false,
+        ),
+      );
+      final p = await payments(paid.saleId);
+      expect(p.map((x) => '${x.method}:${x.amount}').toList(), [
+        'cash:15000',
+        'cash:-15000',
+        'card:15000',
+      ]);
+      expect((await list()).single.method, 'card');
+    });
+
+    test('a refund at 00:30 belongs to the previous work day', () async {
+      final paid = await pay([service(cutService, 15000)]);
+      clock.now = DateTime(2026, 5, 12, 0, 30);
+      await ok(repo.cancel(await cutIdOf(paid), reason: 'late night'));
+      expect((await payments(paid.saleId)).last.date, '2026-05-11');
+    });
+
+    test('the same edit twice: the second is NotEdited', () async {
+      final paid = await pay([service(cutService, 15000)]);
+      final id = await cutIdOf(paid);
+      await ok(
+        repo.edit(
+          id,
+          ed(price: 20000),
+          reason: 'once',
+          settled: true,
+          newReceipt: false,
+        ),
+      );
+      final before = await snapshot();
+      final again = await repo.edit(
+        id,
+        ed(price: 20000),
+        reason: 'twice',
+        settled: true,
+        newReceipt: false,
+      );
+      expect(again, isA<NotEdited>());
+      expect(await snapshot(), before);
+    });
+
+    test('digits search matches a receipt number exactly', () async {
+      await writeSetting(db, 'receiptCounter', '9');
+      for (var i = 0; i < 3; i++) {
+        await pay([service(cutService, 1000)], name: 'Name$i');
+      }
+      Future<int> n(String q) async =>
+          (await list(CutFilter(search: q))).length;
+      expect(await n('1'), 0);
+      expect(await n('10'), 1);
+      expect(await n('0011'), 1);
+      expect(await n('012'), 1);
+      expect(await n('name'), 3);
+    });
   });
 }

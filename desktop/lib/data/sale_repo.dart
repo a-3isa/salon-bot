@@ -286,13 +286,17 @@ class SaleRepo {
     // paid, so given minus total is the change and total minus paid is owed.
     final first = pays.first;
     final paid = pays.fold<int>(0, (a, p) => a + p.amount);
-    final given =
-        first.given + pays.skip(1).fold<int>(0, (a, p) => a + p.amount);
-    // The way the money is held now: the latest payment that took money.
+    // A sale as first paid shows what was handed over and its change. Once
+    // edits or refunds changed the sale, the money paid is what counts.
+    final untouched = pays.length == 1 && sale.total == first.amount;
+    final given = untouched ? first.given : paid;
     final method = pays
         .lastWhere((p) => p.amount > 0, orElse: () => first)
         .method;
     final settings = await SettingsRepo(_db).load();
+    // The agreed discount may be more than what is left after a refund.
+    final linesSum = items.fold<int>(0, (a, i) => a + i.price);
+    final shown = sale.discount < linesSum ? sale.discount : linesSum;
     return ReceiptData(
       salonName: settings.name,
       logo: settings.logo,
@@ -310,7 +314,7 @@ class SaleRepo {
             barber: i.kind == 'service' ? names[i.staffId] : null,
           ),
       ],
-      discount: sale.discount,
+      discount: shown,
       total: sale.total,
       methodLabel: _methodLabels[method] ?? method,
       given: given,
