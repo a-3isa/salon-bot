@@ -174,6 +174,8 @@ abstract final class S {
   static const bookCancelled = 'الحجز اتلغى';
   static const bookMoved = 'الموعد اتغير';
   static const bookSaved = 'الحجز اتسجل';
+  static const bookSaveFailed = 'الحجز ماتسجلش. جرب تاني.';
+  static const settingsLoadFailed = 'مقدرتش أقرأ الإعدادات.';
   static const bookNoBarbers = 'ضيف حلاق من الفريق الأول.';
   static String bookCancelTitle(String name) => 'تلغي حجز $name؟';
   static String bookCount(int n, int cap) => 'محجوز $n من $cap';

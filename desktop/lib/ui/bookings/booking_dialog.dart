@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/clock.dart';
 import '../../core/windows.dart';
 import '../../data/booking_repo.dart';
 import '../../db/app_db.dart' hide PayRule;
@@ -100,6 +101,11 @@ class _BookingDialogState extends ConsumerState<BookingDialog> {
   int _places = 0;
   String? _error;
   int _token = 0;
+  DateTime? _warnAt;
+  late final Clock _clock = ref.read(clockProvider);
+
+  /// How long the full-window warning stays before it can be confirmed.
+  static const _readTime = Duration(milliseconds: 800);
 
   BookingFormArgs get _a => widget.args;
   bool get _moving => _a.move != null;
@@ -127,14 +133,25 @@ class _BookingDialogState extends ConsumerState<BookingDialog> {
     if (id == null) return;
     final token = ++_token;
     final barber = _a.barbers.firstWhere((b) => b.id == id);
-    final off = await ref.read(staffRepoProvider).isOff(barber, _date);
-    var n = await ref.read(bookingRepoProvider).count(id, _date, _window);
+    // Read once: ref cannot be used after the dialog is gone.
+    final staff = ref.read(staffRepoProvider);
+    final bookings = ref.read(bookingRepoProvider);
+    final date = _date;
+    final window = _window;
+    bool off;
+    int n;
+    try {
+      off = await staff.isOff(barber, date);
+      n = await bookings.count(id, date, window);
+    } on Object {
+      return;
+    }
     final m = _a.move;
     if (m != null &&
         m.status == 'open' &&
         m.staffId == id &&
-        m.date == _date &&
-        m.window == _window) {
+        m.date == date &&
+        m.window == window) {
       n -= 1;
     }
     if (!mounted || token != _token) return;
@@ -155,12 +172,20 @@ class _BookingDialogState extends ConsumerState<BookingDialog> {
 
   Future<void> _save() async {
     if (_busy) return;
+    // After the full-window warning the owner needs time to read it, so a
+    // double click or a held Enter must not confirm the extra place.
+    final shown = _warnAt;
+    if (_warn &&
+        shown != null &&
+        _clock.nowUtc().difference(shown) < _readTime) {
+      return;
+    }
     final barber = _barber;
     if (barber == null) {
       setState(() => _error = S.bookBadBarber);
       return;
     }
-    _busy = true;
+    setState(() => _busy = true);
     final repo = ref.read(bookingRepoProvider);
     final BookResult r;
     try {
@@ -189,10 +214,16 @@ class _BookingDialogState extends ConsumerState<BookingDialog> {
           allowExtra: _warn,
         );
       }
-    } finally {
-      _busy = false;
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = S.bookSaveFailed;
+      });
+      return;
     }
     if (!mounted) return;
+    setState(() => _busy = false);
     switch (r) {
       case Booked():
         Navigator.of(context).pop(
@@ -206,6 +237,7 @@ class _BookingDialogState extends ConsumerState<BookingDialog> {
         setState(() {
           _error = S.bookFullWarn;
           _warn = true;
+          _warnAt = _clock.nowUtc();
         });
       case BarberOff():
         setState(() => _error = S.bookBarberOff);
@@ -396,7 +428,7 @@ class _BookingDialogState extends ConsumerState<BookingDialog> {
                   key: const ValueKey('bk-save'),
                   label: _warn ? S.bookAnyway : S.save,
                   big: true,
-                  onPressed: _save,
+                  onPressed: _busy ? null : _save,
                 ),
               ),
               const SizedBox(width: 12),

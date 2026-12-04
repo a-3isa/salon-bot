@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/clock.dart';
 import '../../core/windows.dart';
 import '../../data/settings_repo.dart';
+import '../../data/staff_repo.dart';
 import '../../db/app_db.dart' hide PayRule;
 import '../../strings.dart';
 import '../providers.dart';
@@ -68,7 +69,7 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
     _tick = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted) return;
       setState(() {});
-      _reload();
+      _reload().catchError((Object _) {});
     });
   }
 
@@ -82,7 +83,7 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
     if (_loadedDate == date) return;
     _loadedDate = date;
     _day = const [];
-    _reload();
+    _reload().catchError((Object _) {});
   }
 
   /// Reads barbers, services and the shown day again.
@@ -90,8 +91,11 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
     final date = _loadedDate;
     if (date == null) return;
     final token = ++_loadToken;
+    // Read once: ref cannot be used after this screen is gone.
     final db = ref.read(dbProvider);
-    await ref.read(catalogRepoProvider).seedDefaults();
+    final catalog = ref.read(catalogRepoProvider);
+    final staff = ref.read(staffRepoProvider);
+    await catalog.seedDefaults();
     final barbers =
         await (db.select(db.staff)
               ..where((x) => x.kind.equals('barber') & x.active.equals(true))
@@ -117,18 +121,18 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
       _services = services;
       _day = day;
     });
-    await _loadCustomers(day);
-    await _loadOff();
+    await _loadCustomers(db, day);
+    if (!mounted) return;
+    await _loadOff(staff);
   }
 
-  Future<void> _loadCustomers(List<Booking> list) async {
+  Future<void> _loadCustomers(AppDb db, List<Booking> list) async {
     final missing = {
       for (final b in list)
         if (!_customers.containsKey(b.customerId)) b.customerId,
     };
     if (missing.isEmpty) return;
     final token = ++_customerToken;
-    final db = ref.read(dbProvider);
     final rows = await (db.select(
       db.customers,
     )..where((c) => c.id.isIn(missing))).get();
@@ -136,11 +140,10 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
     setState(() => _customers = {..._customers, for (final c in rows) c.id: c});
   }
 
-  Future<void> _loadOff() async {
+  Future<void> _loadOff(StaffRepo staff) async {
     final date = _loadedDate;
     if (date == null) return;
     final token = ++_offToken;
-    final staff = ref.read(staffRepoProvider);
     final out = <String, bool>{};
     for (final b in _barbers) {
       out[b.id] = await staff.isOff(b, date);
@@ -192,14 +195,18 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
       windows: _windows(s),
       dates: days,
       capacity: s.capacity,
-      date: move != null || days.contains(date) ? date : days.first,
+      date: date,
       window: window,
       barberId: barberId,
       move: move,
       moveName: moveName,
     );
     final r = await showBookingDialog(context, args);
-    if (r == null || !mounted) return;
+    if (!mounted) return;
+    if (r == null) {
+      _reload().catchError((Object _) {});
+      return;
+    }
     _loadedDate = null;
     setState(() {
       _date = r.date;
@@ -263,8 +270,31 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(settingsProvider).value;
-    if (s == null) return const SizedBox.shrink();
     final t = context.sign;
+    if (s == null) {
+      if (!ref.watch(settingsProvider).hasError) return const SizedBox.shrink();
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              S.settingsLoadFailed,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: t.ink,
+                fontSize: 22,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SignButton(
+              key: const ValueKey('settings-retry'),
+              label: S.refresh,
+              onPressed: () => ref.invalidate(settingsProvider),
+            ),
+          ],
+        ),
+      );
+    }
     final today = _today(s);
     final date = _date ?? today;
     _watchDay(date);

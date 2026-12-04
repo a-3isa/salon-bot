@@ -175,6 +175,8 @@ void main() {
     expect(find.text(S.bookAnyway), findsOneWidget);
     expect(await _count(tester, h, 0, 1), 3, reason: 'nothing saved yet');
 
+    // The warning stays on screen long enough to be read.
+    h.clock.now = h.clock.now.add(const Duration(seconds: 1));
     await _tap(tester, _key('bk-save'));
     expect(find.text(S.bookFullWarn), findsNothing);
     expect(_key('bk-save'), findsNothing, reason: 'window closed');
@@ -374,6 +376,176 @@ void main() {
     }
     // 7 days ahead is the last one.
     expect(find.textContaining('الجمعة 11 ديسمبر'), findsOneWidget);
+  });
+
+  Future<void> laterBy(WidgetTester tester, _H h) async {
+    h.clock.now = h.clock.now.add(const Duration(seconds: 1));
+  }
+
+  testWidgets('two quick taps at a full window do not confirm the extra', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    for (final n in ['أ', 'ب', 'ج']) {
+      await _book(tester, h, name: 'زبون $n', barber: 0);
+    }
+    await _openNew(tester);
+    await _fill(tester, 'زبون جديد');
+    await _tap(tester, _key('svc-${h.services['قص الشعر']}'));
+    await _tap(tester, _key('bk-save'));
+    await _tap(tester, _key('bk-save'));
+    expect(find.text(S.bookFullWarn), findsOneWidget);
+    expect(await _count(tester, h, 0, 1), 3, reason: 'double click ignored');
+    await laterBy(tester, h);
+    await _tap(tester, _key('bk-save'));
+    expect(await _count(tester, h, 0, 1), 4);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('moving into a full window warns, then "احجز برضه" moves it', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    final id = await _book(tester, h, name: 'سعيد', barber: 0);
+    for (final n in ['أ', 'ب', 'ج']) {
+      await _book(tester, h, name: 'زبون $n', barber: 0, window: 2);
+    }
+    await _tap(tester, _key('booking-$id'));
+    await _tap(tester, _key('details-move'));
+    await _tap(tester, _key('bk-window'));
+    await _tap(tester, find.text('من 5 إلى 7').last);
+    await _tap(tester, _key('bk-save'));
+    expect(find.text(S.bookFullWarn), findsOneWidget);
+    expect(await _count(tester, h, 0, 2), 3);
+    await laterBy(tester, h);
+    await _tap(tester, _key('bk-save'));
+    expect(await _count(tester, h, 0, 2), 4);
+    expect(await _count(tester, h, 0, 1), 0);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('moving to a barber day off is refused with words', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    final id = await _book(tester, h, name: 'سعيد', barber: 0);
+    await _tap(tester, _key('booking-$id'));
+    await _tap(tester, _key('details-move'));
+    await _tap(tester, _key('bk-date'));
+    await _tap(tester, find.text('الأحد 6 ديسمبر').last);
+    await _tap(tester, _key('bk-save'));
+    expect(find.text(S.bookBarberOff), findsOneWidget);
+    expect(await _count(tester, h, 0, 1), 1);
+  });
+
+  testWidgets('cancelling a booking closed elsewhere says so, no success', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    final id = await _book(tester, h, name: 'سعيد', barber: 0);
+    await _tap(tester, _key('booking-$id'));
+    await h.run(tester, () => h.repo.cancel(id));
+    await _tap(tester, _key('details-cancel'));
+    await _tap(tester, _key('ask-yes'));
+    expect(find.text(S.bookNotOpen), findsOneWidget);
+    expect(find.text(S.bookCancelled), findsNothing);
+  });
+
+  testWidgets('a database error keeps the window open with a message', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    await _openNew(tester);
+    await _fill(tester, 'سعيد');
+    await _tap(tester, _key('svc-${h.services['قص الشعر']}'));
+    await h.run(tester, h.db.close);
+    await _tap(tester, _key('bk-save'));
+    expect(find.text(S.bookSaveFailed), findsOneWidget);
+    expect(_key('bk-save'), findsOneWidget);
+  });
+
+  testWidgets('leaving the screen during a reload throws nothing', (
+    tester,
+  ) async {
+    await _pump(tester);
+    await tester.pump(const Duration(seconds: 5)); // a reload starts
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Esc right after a field change throws nothing', (tester) async {
+    await _pump(tester);
+    await _openNew(tester);
+    await tester.enterText(_input('bk-name'), 'س');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a free place on a past day books that day', (tester) async {
+    final h = await _pump(tester);
+    await _tap(tester, _key('day-prev'));
+    await _tap(tester, _key('free-${h.barbers[0]}-0'));
+    expect(
+      find.descendant(
+        of: _key('bk-date'),
+        matching: find.text('الخميس 3 ديسمبر'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('closing the window with Back reads the day again', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    await _openNew(tester);
+    await h.run(
+      tester,
+      () => h.repo.book(
+        customerName: 'من بره',
+        staffId: h.barbers[0],
+        date: _today,
+        window: 1,
+        serviceIds: [h.services['قص الشعر']!],
+        walkIn: false,
+      ),
+    );
+    await _tap(tester, _key('bk-close'));
+    expect(find.text('من بره'), findsOneWidget);
+  });
+
+  testWidgets('settings that fail to load show a message and retry', (
+    tester,
+  ) async {
+    var tries = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith((ref) {
+            tries++;
+            throw StateError('boom');
+          }),
+        ],
+        child: MaterialApp(
+          theme: SignTheme.of('signboard').toThemeData(),
+          builder: (context, child) =>
+              Directionality(textDirection: TextDirection.rtl, child: child!),
+          home: Scaffold(body: BookingsScreen(onPay: (_) {})),
+        ),
+      ),
+    );
+    await settleApp(tester);
+    expect(find.text(S.settingsLoadFailed), findsOneWidget);
+    final before = tries;
+    await _tap(tester, _key('settings-retry'));
+    expect(tries, greaterThan(before));
   });
 
   const sizes = [Size(1366, 768), Size(1440, 900)];
