@@ -284,6 +284,116 @@ void main() {
     });
   });
 
+  group('cancel guard', () {
+    test('a done booking stays done and returns notOpen; twice returns '
+        'notOpen; unknown id returns notFound', () async {
+      final id = ((await bookOne()) as Booked).booking.id;
+      await (db.update(db.bookings)..where((b) => b.id.equals(id))).write(
+        const BookingsCompanion(status: Value('done')),
+      );
+      expect(await repo.cancel(id), CancelResult.notOpen);
+      final row = await (db.select(
+        db.bookings,
+      )..where((b) => b.id.equals(id))).getSingle();
+      expect(row.status, 'done');
+
+      final id2 = ((await bookOne(name: 'b')) as Booked).booking.id;
+      expect(await repo.cancel(id2), CancelResult.ok);
+      expect(await repo.cancel(id2), CancelResult.notOpen);
+      expect(await repo.cancel('nope'), CancelResult.notFound);
+    });
+  });
+
+  group('book defaults and late entries', () {
+    test('an explicit date with no window is Invalid', () async {
+      final r = await repo.book(
+        customerName: 'a',
+        staffId: barber,
+        date: today,
+        serviceIds: [cut],
+        walkIn: true,
+      );
+      expect(r, isA<Invalid>());
+    });
+
+    test('the work day changes between 5:59 and 6:00 AM', () async {
+      clock.now = DateTime(2026, 5, 11, 5, 59);
+      expect(await workDayNow(db, clock), '2026-05-10');
+      clock.now = DateTime(2026, 5, 11, 6, 0);
+      expect(await workDayNow(db, clock), '2026-05-11');
+    });
+
+    test('walk-in with no window open now (before opening or after '
+        'closing) is Invalid', () async {
+      Future<BookResult> walk(DateTime local) {
+        clock.now = local;
+        return repo.book(
+          customerName: 'w',
+          staffId: barber,
+          serviceIds: [cut],
+          walkIn: true,
+        );
+      }
+
+      expect(await walk(DateTime(2026, 5, 11, 10, 0)), isA<Invalid>());
+      expect(await walk(DateTime(2026, 5, 11, 2, 0)), isA<Invalid>());
+      expect(await walk(DateTime(2026, 5, 11, 13, 0)), isA<Booked>());
+    });
+
+    test('a past date books fine (late entries are allowed)', () async {
+      // 2026-05-01 is a Friday (the barber's day off), so use the 2nd.
+      expect(await bookOne(date: '2026-05-02'), isA<Booked>());
+    });
+
+    test('a Persian-digit phone matches the same customer', () async {
+      final c = CustomerRepo(db);
+      final a = await c.findOrCreate(name: 'A', phone: '01012345678');
+      final b = await c.findOrCreate(name: 'B', phone: '۰۱۰۱۲۳۴۵۶۷۸');
+      expect(b.id, a.id);
+    });
+  });
+
+  group('move guards', () {
+    test('a done booking cannot be moved', () async {
+      final id = ((await bookOne()) as Booked).booking.id;
+      await (db.update(db.bookings)..where((b) => b.id.equals(id))).write(
+        const BookingsCompanion(status: Value('done')),
+      );
+      final r = await repo.move(id, staffId: barber, date: today, window: 3);
+      expect(r, isA<Invalid>());
+    });
+
+    test('moving to a barber who is off gives BarberOff', () async {
+      final other = await staff.add(
+        kind: 'barber',
+        name: 'Other',
+        role: 'barber',
+        workHours: '9-5',
+        weeklyOff: 5,
+        rule: PercentRule(40),
+      );
+      await staff.setOff(other, today, true);
+      final id = ((await bookOne()) as Booked).booking.id;
+      final r = await repo.move(
+        id,
+        staffId: other,
+        date: today,
+        window: 1,
+        allowExtra: true,
+      );
+      expect(r, isA<BarberOff>());
+    });
+
+    test('moving to a full window gives Full', () async {
+      for (var i = 0; i < 3; i++) {
+        await bookOne(name: 'f$i', window: 4);
+      }
+      final id = ((await bookOne()) as Booked).booking.id;
+      final r = await repo.move(id, staffId: barber, date: today, window: 4);
+      expect(r, isA<Full>());
+    });
+  });
+
   test('watchDay lists the bookings of that day', () async {
     await bookOne(window: 2);
     await bookOne(name: 'z', window: 0);

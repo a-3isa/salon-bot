@@ -45,6 +45,8 @@ class Invalid extends BookResult {
   final String message;
 }
 
+enum CancelResult { ok, notOpen, notFound }
+
 /// A barber, date and window holding more bookings than places.
 class Clash {
   const Clash({
@@ -148,6 +150,11 @@ class BookingRepo {
   /// to the window holding the time now. The check and the insert are one
   /// transaction. A full window gives [Full] unless [allowExtra]; a day off
   /// gives [BarberOff] always.
+  ///
+  /// A [window] is needed whenever [date] is given: with a date and no
+  /// window the answer is [Invalid], because the clock's window belongs to
+  /// today only. A past [date] is allowed on purpose: the desk may record
+  /// late entries.
   Future<BookResult> book({
     required String customerName,
     String? phone,
@@ -169,6 +176,9 @@ class BookingRepo {
     }
 
     final settings = await SettingsRepo(_db).load();
+    if (date != null && window == null) {
+      return const Invalid(S.bookBadWindow);
+    }
     final day =
         date ??
         businessDate(
@@ -251,11 +261,19 @@ class BookingRepo {
     return Booked(row);
   });
 
-  /// Sets the status to cancelled. The row stays.
-  Future<void> cancel(String id) =>
-      (_db.update(_db.bookings)..where((b) => b.id.equals(id))).write(
-        const BookingsCompanion(status: Value('cancelled')),
-      );
+  /// Sets an open booking to cancelled. The row stays. A done or already
+  /// cancelled booking is left as it is ([CancelResult.notOpen]).
+  Future<CancelResult> cancel(String id) => _db.transaction(() async {
+    final b = await (_db.select(
+      _db.bookings,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (b == null) return CancelResult.notFound;
+    if (b.status != 'open') return CancelResult.notOpen;
+    await (_db.update(_db.bookings)..where((t) => t.id.equals(id))).write(
+      const BookingsCompanion(status: Value('cancelled')),
+    );
+    return CancelResult.ok;
+  });
 
   List<BookingWindow> _windows(SalonSettings s) => buildWindows(
     open: s.openMinute,
