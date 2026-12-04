@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/clock.dart';
+import '../data/booking_repo.dart';
+import '../data/catalog_repo.dart';
 import '../data/settings_repo.dart';
+import '../data/staff_repo.dart';
 import '../db/app_db.dart';
 import '../security/admin_lock.dart';
 
@@ -36,3 +39,22 @@ Future<void> saveSettings(
   container.invalidate(settingsProvider);
   await container.read(settingsProvider.future);
 }
+
+/// Barbers and workers.
+final staffRepoProvider = Provider<StaffRepo>(
+  (ref) => StaffRepo(ref.watch(dbProvider), ref.watch(clockProvider)),
+);
+
+/// Desk bookings.
+final bookingRepoProvider = Provider<BookingRepo>(
+  (ref) => BookingRepo(
+    ref.watch(dbProvider),
+    ref.watch(clockProvider),
+    ref.watch(staffRepoProvider),
+  ),
+);
+
+/// Services and products.
+final catalogRepoProvider = Provider<CatalogRepo>(
+  (ref) => CatalogRepo(ref.watch(dbProvider), ref.watch(clockProvider)),
+);

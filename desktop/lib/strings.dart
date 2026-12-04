@@ -121,4 +121,64 @@ abstract final class S {
     'سشوار',
     'ماسك للشعر',
   ];
+
+  // Bookings screen (words as in the mockup)
+  static const weekdays = [
+    'الأحد',
+    'الاثنين',
+    'الثلاثاء',
+    'الأربعاء',
+    'الخميس',
+    'الجمعة',
+    'السبت',
+  ];
+  static const today = 'النهارده';
+  static const todayComma = 'النهارده، ';
+  static const tomorrow = 'بكرة';
+  static const backToToday = 'ارجع للنهارده';
+  static const prevDay = 'اليوم السابق';
+  static const nextDay = 'اليوم التالي';
+  static const clockAt = 'الساعة';
+  static const bookNew = 'حجز جديد';
+  static const bookChange = 'تغيير الموعد';
+  static const bookOver = 'حجز زيادة';
+  static const bookOverHint = 'دوس على الزبون وانقله.';
+  static const bookFree = 'مكان فاضي';
+  static const bookOffDay = 'إجازة';
+  static const bookNow = 'دلوقتي';
+  static const bookPast = 'فات';
+  static const bookFull = 'كامل';
+  static const bookWalkInTag = ' · بدون حجز';
+  static const bookDone = 'تم';
+  static const fCustomer = 'اسم الزبون';
+  static const fPhone = 'التليفون';
+  static const fBarber = 'الحلاق';
+  static const fDay = 'اليوم';
+  static const fWindow = 'الموعد';
+  static const fServices = 'الخدمات';
+  static const fWalkIn = 'جه من غير حجز';
+  static const fBookingRef = 'رقم الحجز';
+  static const fBookedBy = 'اتحجز من';
+  static const bySourceBot = 'البوت';
+  static const bySourceDesk = 'الصالون';
+  static const save = 'احفظ';
+  static const bookAnyway = 'احجز برضه';
+  static const bookFullWarn = 'الموعد كامل. لو حجزت هيبقى زيادة عن العدد.';
+  static const bookBarberOff =
+      'الحلاق إجازة في اليوم ده. اختار يوم أو حلاق تاني.';
+  static const bookBarberOffNote = 'إجازة الحلاق في اليوم ده';
+  static const bookNoServices = 'ضيف خدمة من الإعدادات الأول.';
+  static const bookCancel = 'الغي الحجز';
+  static const bookCancelYes = 'أيوه، الغيه';
+  static const bookCancelText = 'المكان هيفضى لزبون تاني.';
+  static const bookCancelled = 'الحجز اتلغى';
+  static const bookMoved = 'الموعد اتغير';
+  static const bookSaved = 'الحجز اتسجل';
+  static const bookNoBarbers = 'ضيف حلاق من الفريق الأول.';
+  static String bookCancelTitle(String name) => 'تلغي حجز $name؟';
+  static String bookCount(int n, int cap) => 'محجوز $n من $cap';
+  static String bookOverLine(String barber, String window, int n, int cap) =>
+      '$barber $window: $n من $cap. $bookOverHint';
+  static String bookFreeN(int n) => '$n فاضي';
+  static String bookOverN(int n) => 'زيادة $n';
 }
