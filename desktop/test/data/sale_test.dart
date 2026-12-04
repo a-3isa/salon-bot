@@ -6,6 +6,7 @@ import 'package:salon_desk/data/sale_repo.dart';
 import 'package:salon_desk/data/settings_repo.dart';
 import 'package:salon_desk/data/staff_repo.dart';
 import 'package:salon_desk/db/app_db.dart' hide PayRule;
+import 'package:salon_desk/strings.dart';
 
 import '../db/helpers.dart';
 
@@ -59,12 +60,13 @@ void main() {
     String method = 'cash',
     int? given,
     SaleRepo? using,
+    String customerName = 'Ali',
   }) {
     final total = items.fold<int>(0, (a, i) => a + i.price) - discount;
     return (using ?? repo).pay(
       requestId: requestId ?? 'req-${seq++}',
       bookingId: bookingId,
-      customerName: 'Ali',
+      customerName: customerName,
       items: items,
       discount: discount,
       method: method,
@@ -161,8 +163,76 @@ void main() {
     expect(b.saleId, 'same');
     expect(b.saleId, a.saleId);
     expect(b.receiptNumber, a.receiptNumber);
+    expect(b.receiptId, a.receiptId);
     expect(await counts(), before);
   });
+
+  test(
+    'a walk-in with no name pays: a default-named customer is used, and a '
+    'failed walk-in payment leaves no customer and no counter change',
+    () async {
+      await pay([service(cutService, 1000)], customerName: '  ');
+      final c = await db.select(db.customers).getSingle();
+      expect(c.name, S.rcWalkIn);
+
+      final customers = await rowCount(db, 'customers');
+      await expectLater(
+        pay([prod(8000, id: 'no-such-product')], customerName: ''),
+        failsWith('FOREIGN KEY'),
+      );
+      expect(await rowCount(db, 'customers'), customers);
+      expect(await rowCount(db, 'sales'), 1);
+      expect(await rowCount(db, 'receipts'), 1);
+      expect((await pay([service(cutService, 1000)])).receiptNumber, '0002');
+    },
+  );
+
+  test(
+    'a card, instapay or wallet payment must be for the exact total',
+    () async {
+      for (final m in ['card', 'instapay', 'wallet']) {
+        await expectLater(
+          pay([service(cutService, 1000)], method: m, given: 1500),
+          throwsA(
+            isA<PaymentRefused>().having(
+              (e) => e.problem,
+              'problem',
+              PayProblem.givenNotExact,
+            ),
+          ),
+        );
+        final ok = await pay([service(cutService, 1000)], method: m);
+        expect(ok.receiptId, isNotEmpty);
+      }
+      expect(await rowCount(db, 'sales'), 3);
+      // Cash may give more than the total (change).
+      await pay([service(cutService, 1000)], given: 1500);
+      expect(await rowCount(db, 'sales'), 4);
+    },
+  );
+
+  test('an odd-piastre share inside a sale rounds half up', () async {
+    final b33 = await addBarber(PercentRule(33), name: 'Thirty');
+    await pay([service(cutService, 12345, by: b33)]);
+    expect((await db.select(db.cuts).getSingle()).share, 4074);
+  });
+
+  test('two sales at the same time give clockWentBack false', () async {
+    final a = await pay([service(cutService, 1000)]);
+    final b = await pay([service(cutService, 1000)]);
+    expect(a.clockWentBack, isFalse);
+    expect(b.clockWentBack, isFalse);
+  });
+
+  test(
+    'markPrinted on an unknown id returns false and changes nothing',
+    () async {
+      final paid = await pay([service(cutService, 1000)]);
+      expect(await repo.markPrinted('nope'), isFalse);
+      expect((await db.select(db.receipts).getSingle()).printedAt, isNull);
+      expect(await repo.markPrinted(paid.receiptId), isTrue);
+    },
+  );
 
   test(
     'two calls at the same moment with one requestId make one sale',
@@ -200,7 +270,7 @@ void main() {
         service(shaveService, 6000),
         prod(8000, id: 'no-such-product'),
       ], bookingId: booked.booking.id),
-      throwsA(anything),
+      failsWith('FOREIGN KEY'),
     );
     expect(await rowCount(db, 'sales'), 0);
     expect(await rowCount(db, 'saleItems'), 0);
@@ -420,12 +490,12 @@ void main() {
     final paid = await pay(
       [service(cutService, 12000), prod(8000)],
       discount: 2000,
-      method: 'card',
       given: 20000,
     );
-    final rec = await db.select(db.receipts).getSingle();
-    expect(rec.printedAt, isNull);
-    final data = await repo.receipt(rec.id);
+    expect((await db.select(db.receipts).getSingle()).printedAt, isNull);
+    final data = await repo.receipt(paid.receiptId);
+    expect(data.methodLabel, S.methodCash);
+    expect(data.bookingRef, isNull);
     expect(data.number, paid.receiptNumber);
     expect(data.salonName, 'Salon');
     expect(data.phone, '0100');
@@ -442,9 +512,33 @@ void main() {
     expect(data.replaces, isNull);
     expect(data.at, DateTime(2026, 5, 10, 14));
 
-    await repo.markPrinted(rec.id);
+    expect(await repo.markPrinted(paid.receiptId), isTrue);
     final after = await db.select(db.receipts).getSingle();
     expect(after.printedAt, DateTime(2026, 5, 10, 14).toUtc());
     expect(await rowCount(db, 'receipts'), 1);
+  });
+
+  test('receipt() of a card payment on a booking has the method label and '
+      'the booking number', () async {
+    final booked =
+        await BookingRepo(db, clock, staff).book(
+              customerName: 'Sara',
+              staffId: barber,
+              date: '2026-05-10',
+              window: 1,
+              serviceIds: [cutService],
+              walkIn: false,
+            )
+            as Booked;
+    final paid = await pay(
+      [service(cutService, 5000)],
+      method: 'card',
+      bookingId: booked.booking.id,
+    );
+    final data = await repo.receipt(paid.receiptId);
+    expect(data.methodLabel, S.methodCard);
+    expect(data.bookingRef, booked.booking.ref);
+    expect(data.customer, 'Sara');
+    expect(data.change, 0);
   });
 }

@@ -38,11 +38,16 @@ class PaidSale {
   const PaidSale({
     required this.saleId,
     required this.receiptNumber,
+    required this.receiptId,
     required this.clockWentBack,
   });
 
   final String saleId;
   final String receiptNumber;
+
+  /// Id of the receipt row, the key for [SaleRepo.receipt] and
+  /// [SaleRepo.markPrinted].
+  final String receiptId;
 
   /// True when the PC clock showed a time before an earlier sale. The number
   /// still went up.
@@ -58,6 +63,9 @@ enum PayProblem {
   badDiscount,
   badMethod,
   givenTooLow,
+
+  /// Card, instapay and wallet take exactly the total (only cash gives change).
+  givenNotExact,
   bookingNotFound,
   bookingNotOpen,
 }
@@ -97,6 +105,10 @@ class SaleRepo {
   ///
   /// Everything is one database transaction. A refusal throws
   /// [PaymentRefused]; any other error also leaves nothing behind.
+  ///
+  /// When [bookingId] is given the sale belongs to the booking's customer:
+  /// [customerName] and [phone] are ignored. Without a booking an empty name
+  /// is a walk-in and gets the default name [S.rcWalkIn].
   Future<PaidSale> pay({
     required String requestId,
     String? bookingId,
@@ -134,9 +146,10 @@ class SaleRepo {
 
     final customerId =
         booking?.customerId ??
-        (await CustomerRepo(
-          _db,
-        ).findOrCreate(name: customerName, phone: phone)).id;
+        (await CustomerRepo(_db).findOrCreate(
+          name: customerName.trim().isEmpty ? S.rcWalkIn : customerName,
+          phone: phone,
+        )).id;
 
     await _db
         .into(_db.sales)
@@ -215,9 +228,11 @@ class SaleRepo {
         );
 
     final number = await _nextNumber();
-    await _db
+    final receipt = await _db
         .into(_db.receipts)
-        .insert(ReceiptsCompanion.insert(number: number, saleId: requestId));
+        .insertReturning(
+          ReceiptsCompanion.insert(number: number, saleId: requestId),
+        );
 
     if (bookingId != null) {
       await (_db.update(_db.bookings)..where((b) => b.id.equals(bookingId)))
@@ -227,6 +242,7 @@ class SaleRepo {
     return PaidSale(
       saleId: requestId,
       receiptNumber: number,
+      receiptId: receipt.id,
       clockWentBack: await _wentBack(now, number),
     );
   });
@@ -288,15 +304,19 @@ class SaleRepo {
       total: sale.total,
       methodLabel: _methodLabels[payment.method] ?? payment.method,
       given: payment.given,
+      // TODO(task 9): revisit change and given once edits add payment lines.
       change: payment.given > sale.total ? payment.given - sale.total : 0,
     );
   }
 
   /// Saves the time this receipt was sent to the printer. The row stays.
-  Future<void> markPrinted(String receiptId) =>
-      (_db.update(_db.receipts)..where((r) => r.id.equals(receiptId))).write(
-        ReceiptsCompanion(printedAt: Value(_clock.nowUtc())),
-      );
+  /// Returns false (and changes nothing) when no receipt has this id.
+  Future<bool> markPrinted(String receiptId) async {
+    final changed =
+        await (_db.update(_db.receipts)..where((r) => r.id.equals(receiptId)))
+            .write(ReceiptsCompanion(printedAt: Value(_clock.nowUtc())));
+    return changed > 0;
+  }
 
   SaleTotals _validate(
     List<CartItem> items,
@@ -321,8 +341,12 @@ class SaleRepo {
     if (!_methodLabels.containsKey(method)) {
       throw const PaymentRefused(PayProblem.badMethod);
     }
-    if (given < 0 || given < subtotal - discount) {
+    final total = subtotal - discount;
+    if (given < 0 || given < total) {
       throw const PaymentRefused(PayProblem.givenTooLow);
+    }
+    if (method != 'cash' && given != total) {
+      throw const PaymentRefused(PayProblem.givenNotExact);
     }
     return totalsOf(
       [for (final i in items) i.price],
@@ -337,12 +361,15 @@ class SaleRepo {
       _db.sales,
     )..where((s) => s.id.equals(saleId))).getSingleOrNull();
     if (sale == null) return null;
+    // The first receipt only: a replacement receipt (replaces set, Task 9)
+    // also belongs to this sale.
     final rec = await (_db.select(
       _db.receipts,
-    )..where((r) => r.saleId.equals(saleId))).getSingle();
+    )..where((r) => r.saleId.equals(saleId) & r.replaces.isNull())).getSingle();
     return PaidSale(
       saleId: saleId,
       receiptNumber: rec.number,
+      receiptId: rec.id,
       clockWentBack: await _wentBack(sale.at, rec.number),
     );
   }
