@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:drift/drift.dart' show OrderingTerm, Value;
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:salon_desk/core/clock.dart';
 import 'package:salon_desk/core/money.dart';
 import 'package:salon_desk/core/payout.dart';
+import 'package:salon_desk/core/wages.dart';
 import 'package:salon_desk/data/catalog_repo.dart';
 import 'package:salon_desk/data/money_repo.dart';
 import 'package:salon_desk/data/sale_repo.dart';
@@ -17,6 +19,7 @@ import 'package:salon_desk/printing/receipt_printer.dart';
 import 'package:salon_desk/printing/slip_sheet.dart';
 import 'package:salon_desk/security/admin_lock.dart';
 import 'package:salon_desk/strings.dart';
+import 'package:salon_desk/ui/providers.dart';
 
 import 'helpers.dart';
 
@@ -216,6 +219,35 @@ Future<void> _openMoney(WidgetTester tester) async {
 
 Future<void> _openTab(WidgetTester tester, String tab) =>
     _tap(tester, _key('money-tab-$tab'));
+
+/// A money repo whose month numbers wait while [gate] is set.
+class _GatedMoney extends MoneyRepo {
+  _GatedMoney(super.db, super.clock, super.staff);
+
+  Completer<void>? gate;
+
+  @override
+  Future<WageLine> wage(String staffId, String month) async {
+    await gate?.future;
+    return super.wage(staffId, month);
+  }
+}
+
+/// A catalog whose next stock add fails once.
+class _FlakyCatalog extends CatalogRepo {
+  _FlakyCatalog(super.db, super.clock);
+
+  bool failNext = false;
+
+  @override
+  Future<void> addStock(String productId, int qty) async {
+    if (failNext) {
+      failNext = false;
+      throw StateError('stock add failed');
+    }
+    return super.addStock(productId, qty);
+  }
+}
 
 void main() {
   test('a slip draws as a 576 wide picture that is not blank', () async {
@@ -743,6 +775,309 @@ void main() {
     expect(_text('sal-adv-${s.bilal}'), _pounds(10000));
     expect(_text('sal-due-${s.bilal}'), _pounds(290000));
     await _flushToast(tester);
+  });
+
+  // Fix round 1: a box that stood open while the scope closed (idle time)
+  // asks the password again at its own confirm button and writes nothing
+  // before it.
+  Finder adminBack() =>
+      find.descendant(of: _key('admin-dialog'), matching: find.text(S.back));
+
+  testWidgets('اصرف واطبع asks the password again when the scope closed; '
+      'cancelling writes nothing', (tester) async {
+    final (h, s) = await _start(tester);
+    await _openMoney(tester);
+    await _openTab(tester, 'exp');
+    await _tap(tester, _key('exp-new'));
+    await _type(tester, 'exp-name', 'ورق');
+    await _type(tester, 'exp-amount', '30');
+    h.lock.close(AdminScope.money);
+
+    await _tap(tester, _key('exp-confirm'));
+    expect(_key('admin-dialog'), findsOneWidget);
+    // Cancelled: nothing saved or printed, the box stays and can be used.
+    await tester.tap(adminBack());
+    await settleApp(tester);
+    expect(_key('admin-dialog'), findsNothing);
+    expect(_key('exp-dialog'), findsOneWidget);
+    expect(
+      await s.run(tester, () => h.db.select(h.db.expenses).get()),
+      isEmpty,
+    );
+    expect(h.printer.calls, 0);
+
+    await _tap(tester, _key('exp-confirm'));
+    expect(
+      await s.run(tester, () => h.db.select(h.db.expenses).get()),
+      isEmpty,
+    );
+    await _password(tester, testPassword);
+    await pumpUntilGone(tester, _key('exp-dialog'));
+    await settleApp(tester);
+    final rows = await s.run(tester, () => h.db.select(h.db.expenses).get());
+    expect(rows.single.name, 'ورق');
+    expect(rows.single.amount, 3000);
+    expect(h.printer.calls, 1);
+    await _flushToast(tester);
+  });
+
+  testWidgets('editing an expense asks the password again when the scope '
+      'closed', (tester) async {
+    final (h, s) = await _start(tester);
+    await s.run(tester, () => s.money.addExpense(name: 'مية', amount: 2000));
+    final id = (await s.run(
+      tester,
+      () => h.db.select(h.db.expenses).get(),
+    )).single.id;
+    await _openMoney(tester);
+    await _openTab(tester, 'exp');
+    await _tap(tester, _key('exp-edit-$id'));
+    await _type(tester, 'exp-amount', '35');
+    h.lock.close(AdminScope.money);
+    await _tap(tester, _key('exp-confirm'));
+    expect(_key('admin-dialog'), findsOneWidget);
+    expect(
+      (await s.run(
+        tester,
+        () => h.db.select(h.db.expenses).get(),
+      )).single.amount,
+      2000,
+    );
+    await _password(tester, testPassword);
+    await pumpUntilGone(tester, _key('exp-dialog'));
+    await settleApp(tester);
+    expect(
+      (await s.run(
+        tester,
+        () => h.db.select(h.db.expenses).get(),
+      )).single.amount,
+      3500,
+    );
+    await _flushToast(tester);
+  });
+
+  testWidgets('اقفل asks the password again when the scope closed', (
+    tester,
+  ) async {
+    final (h, s) = await _start(tester);
+    await _openMoney(tester);
+    await _tap(tester, _key('close-day-button'));
+    await _type(tester, 'close-counted', '100');
+    h.lock.close(AdminScope.money);
+
+    await _tap(tester, _key('close-confirm'));
+    expect(_key('admin-dialog'), findsOneWidget);
+    expect(
+      await s.run(tester, () => h.db.select(h.db.dayCloses).get()),
+      isEmpty,
+    );
+    await _password(tester, testPassword);
+    await pumpUntilFound(tester, _key('close-result'));
+    expect(
+      await s.run(tester, () => h.db.select(h.db.dayCloses).get()),
+      hasLength(1),
+    );
+    await _tap(tester, _key('close-done'));
+  });
+
+  testWidgets('an advance asks the password again when the scope closed', (
+    tester,
+  ) async {
+    final (h, s) = await _start(tester);
+    await _openMoney(tester);
+    await _openTab(tester, 'sal');
+    await _tap(tester, _key('sal-adv-new'));
+    await _type(tester, 'adv-amount', '50');
+    h.lock.close(AdminScope.money);
+
+    await _tap(tester, _key('adv-confirm'));
+    expect(_key('admin-dialog'), findsOneWidget);
+    expect(
+      await s.run(tester, () => h.db.select(h.db.advances).get()),
+      isEmpty,
+    );
+    await _password(tester, testPassword);
+    await pumpUntilGone(tester, _key('adv-dialog'));
+    await settleApp(tester);
+    expect(
+      (await s.run(
+        tester,
+        () => h.db.select(h.db.advances).get(),
+      )).single.amount,
+      5000,
+    );
+    await _flushToast(tester);
+  });
+
+  testWidgets('a salary asks the password again after the yes when the '
+      'scope closed', (tester) async {
+    final (h, s) = await _start(tester);
+    await _openMoney(tester);
+    await _openTab(tester, 'sal');
+    await _tap(tester, _key('sal-pay-${s.bilal}'));
+    expect(_key('sal-confirm'), findsOneWidget);
+    h.lock.close(AdminScope.money);
+
+    await _tap(tester, _key('sal-confirm-yes'));
+    expect(_key('admin-dialog'), findsOneWidget);
+    expect(
+      await s.run(tester, () => h.db.select(h.db.salaryPayments).get()),
+      isEmpty,
+    );
+    await _password(tester, testPassword);
+    await pumpUntilGone(tester, _key('admin-dialog'));
+    await settleApp(tester);
+    final pays = await s.run(
+      tester,
+      () => h.db.select(h.db.salaryPayments).get(),
+    );
+    expect(pays.single.amount, 300000);
+    await _flushToast(tester);
+  });
+
+  testWidgets('saving a product asks the password again when the scope '
+      'closed', (tester) async {
+    final (h, s) = await _start(tester);
+    await _openMoney(tester);
+    await _openTab(tester, 'stock');
+    await _tap(tester, _key('stock-new'));
+    await _type(tester, 'stk-name', 'شامبو');
+    await _type(tester, 'stk-qty', '4');
+    await _type(tester, 'stk-min', '2');
+    await _type(tester, 'stk-buy', '10');
+    await _type(tester, 'stk-sell', '20');
+    h.lock.close(AdminScope.money);
+
+    await _tap(tester, _key('stk-confirm'));
+    expect(_key('admin-dialog'), findsOneWidget);
+    expect(
+      await s.run(tester, () => h.db.select(h.db.products).get()),
+      isEmpty,
+    );
+    await _password(tester, testPassword);
+    await pumpUntilGone(tester, _key('stock-dialog'));
+    await settleApp(tester);
+    expect(
+      await s.run(tester, () => h.db.select(h.db.products).get()),
+      hasLength(1),
+    );
+    await _flushToast(tester);
+  });
+
+  testWidgets('a retry after a failed stock add saves one product, not two', (
+    tester,
+  ) async {
+    late _FlakyCatalog flaky;
+    final (h, s) = await _start(
+      tester,
+      overrides: [
+        catalogRepoProvider.overrideWith((ref) {
+          flaky = _FlakyCatalog(
+            ref.watch(dbProvider),
+            ref.watch(clockProvider),
+          );
+          return flaky;
+        }),
+      ],
+    );
+    await _openMoney(tester);
+    await _openTab(tester, 'stock');
+    await _tap(tester, _key('stock-new'));
+    await _type(tester, 'stk-name', 'شامبو');
+    await _type(tester, 'stk-qty', '4');
+    await _type(tester, 'stk-min', '2');
+    await _type(tester, 'stk-buy', '10');
+    await _type(tester, 'stk-sell', '20');
+    flaky.failNext = true;
+
+    await _tap(tester, _key('stk-confirm'));
+    expect(_key('stk-error'), findsOneWidget);
+    expect(_key('stock-dialog'), findsOneWidget);
+    await _tap(tester, _key('stk-confirm'));
+    await pumpUntilGone(tester, _key('stock-dialog'));
+    await settleApp(tester);
+
+    final products = await s.run(
+      tester,
+      () => h.db.select(h.db.products).get(),
+    );
+    expect(products, hasLength(1));
+    final rows = await s.run(tester, () => s.catalog.watchProducts().first);
+    expect(rows.single.qty, 4);
+    await _flushToast(tester);
+  });
+
+  testWidgets('pay waits for the month numbers and then asks about the '
+      'month on screen', (tester) async {
+    late _GatedMoney gated;
+    final (h, s) = await _start(
+      tester,
+      overrides: [
+        moneyRepoProvider.overrideWith((ref) {
+          gated = _GatedMoney(
+            ref.watch(dbProvider),
+            ref.watch(clockProvider),
+            ref.watch(staffRepoProvider),
+          );
+          return gated;
+        }),
+      ],
+    );
+    // Ahmed earns a share in December only.
+    await s.run(tester, () => s.pay(s.ahmed));
+    await _openMoney(tester);
+    await _openTab(tester, 'sal');
+    expect(_text('sal-due-${s.ahmed}'), _pounds(6800));
+
+    // Step to the month before. Until its numbers are in, the December
+    // amount still on screen cannot be paid or asked about.
+    gated.gate = Completer<void>();
+    await tester.tap(_key('sal-month-prev'));
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(_text('sal-month'), '${S.months[10]} 2026');
+    expect(_text('sal-due-${s.ahmed}'), _pounds(6800));
+    await tester.tap(_key('sal-pay-${s.ahmed}'), warnIfMissed: false);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(_key('admin-dialog'), findsNothing);
+    expect(_key('sal-confirm'), findsNothing);
+    gated.gate!.complete();
+    gated.gate = null;
+    await settleApp(tester);
+
+    // Loaded: Ahmed has nothing in November. His December amount (68) is
+    // never shown in a question or paid for that month.
+    expect(_text('sal-due-${s.ahmed}'), _pounds(0));
+    await _tap(tester, _key('sal-pay-${s.ahmed}'));
+    expect(_key('sal-confirm'), findsNothing);
+    expect(_banner('sal-message'), S.slNothing('أحمد'));
+    expect(
+      await s.run(tester, () => h.db.select(h.db.salaryPayments).get()),
+      isEmpty,
+    );
+    expect(h.slips, isEmpty);
+  });
+
+  testWidgets('a stale zero never pays without the box: the amount is read '
+      'again at the press', (tester) async {
+    final (h, s) = await _start(tester);
+    await _openMoney(tester);
+    await _openTab(tester, 'sal');
+    // Ahmed shows 0 now; a sale makes 68 due behind the screen's back.
+    expect(_text('sal-due-${s.ahmed}'), _pounds(0));
+    await s.run(tester, () => s.pay(s.ahmed));
+    await _tap(tester, _key('sal-pay-${s.ahmed}'));
+    expect(_key('sal-confirm'), findsOneWidget);
+    expect(find.text(S.slAsk('68', 'أحمد')), findsOneWidget);
+    expect(
+      await s.run(tester, () => h.db.select(h.db.salaryPayments).get()),
+      isEmpty,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settleApp(tester);
   });
 
   for (final size in const [Size(1366, 768), Size(1440, 900)]) {

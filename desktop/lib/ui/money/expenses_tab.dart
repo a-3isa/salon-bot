@@ -303,6 +303,14 @@ class _ExpenseDialogState extends ConsumerState<ExpenseDialog> {
       _busy = true;
       _error = null;
     });
+    if (!await askMoney(
+          context,
+          existing != null ? S.actionExpenseEdit : S.actionExpense,
+        ) ||
+        !mounted) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
     try {
       if (existing != null) {
         final ok = await money.editExpense(

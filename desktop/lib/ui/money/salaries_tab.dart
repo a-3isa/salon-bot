@@ -55,6 +55,10 @@ class _SalariesTabState extends ConsumerState<SalariesTab> {
   Map<String, WageLine> _wages = const {};
   bool _loaded = false;
   bool _failed = false;
+
+  /// The numbers on screen are the ones of the month shown (false while a
+  /// month is loading): pay buttons wait for it.
+  bool _fresh = false;
   int _token = 0;
   String? _message;
 
@@ -70,6 +74,7 @@ class _SalariesTabState extends ConsumerState<SalariesTab> {
 
   Future<void> _reload() async {
     final token = ++_token;
+    _fresh = false;
     final db = ref.read(dbProvider);
     final clock = ref.read(clockProvider);
     final money = ref.read(moneyRepoProvider);
@@ -98,6 +103,7 @@ class _SalariesTabState extends ConsumerState<SalariesTab> {
         _wages = wages;
         _loaded = true;
         _failed = false;
+        _fresh = true;
       });
     } catch (_) {
       if (!mounted || token != _token) return;
@@ -111,6 +117,7 @@ class _SalariesTabState extends ConsumerState<SalariesTab> {
     setState(() {
       _month = _shiftMonth(m, by);
       _message = null;
+      _fresh = false;
     });
     _reload();
   }
@@ -145,8 +152,7 @@ class _SalariesTabState extends ConsumerState<SalariesTab> {
     final render = ref.read(slipRendererProvider);
     final settingsFuture = ref.read(settingsProvider.future);
     final month = _month;
-    final due = _wages[s.id]?.due ?? 0;
-    if (month == null) {
+    if (month == null || !_fresh) {
       _busy = false;
       return;
     }
@@ -158,12 +164,25 @@ class _SalariesTabState extends ConsumerState<SalariesTab> {
         scope: AdminScope.money,
       );
       if (!ok || !mounted) return;
+      // The amount in the question is read now, the same way the payment
+      // works it out, never taken from the screen.
+      final due = (await money.wage(s.id, month)).due;
+      if (!mounted) return;
       if (due > 0) {
         final yes = await showDialog<bool>(
           context: context,
           builder: (_) => _PayConfirm(name: s.name, due: due),
         );
         if (yes != true || !mounted) return;
+        // The box may have stood open: the password again, then the amount
+        // once more. A changed amount is shown, never paid unseen.
+        if (!await askMoney(context, S.actionPaySalary) || !mounted) return;
+        final again = (await money.wage(s.id, month)).due;
+        if (!mounted) return;
+        if (again != due) {
+          setState(() => _message = S.slChanged);
+          return;
+        }
       }
       SalarySlip slip;
       try {
@@ -378,7 +397,7 @@ class _SalariesTabState extends ConsumerState<SalariesTab> {
                 label: w.due > 0 ? S.slPay : S.slNoDue,
                 icon: w.due > 0 ? Icons.print : null,
                 kind: w.due > 0 ? SignKind.main : SignKind.soft,
-                onPressed: () => _pay(s),
+                onPressed: _fresh ? () => _pay(s) : null,
               ),
             ),
           ),
@@ -480,6 +499,10 @@ class _AdvanceDialogState extends ConsumerState<AdvanceDialog> {
       _busy = true;
       _error = null;
     });
+    if (!await askMoney(context, S.actionAdvance) || !mounted) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
     try {
       await money.addAdvance(who, amount);
       if (!mounted) return;

@@ -252,6 +252,10 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
 
   bool get _editing => widget.row != null;
 
+  /// One id for the whole box: a retry after a failed stock add saves the
+  /// same product row, never a second one.
+  late final String _id = widget.row?.product.id ?? newRowId();
+
   @override
   void initState() {
     super.initState();
@@ -296,7 +300,7 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
     final catalog = ref.read(catalogRepoProvider);
     final db = ref.read(dbProvider);
     final now = ref.read(clockProvider).nowUtc();
-    final id = existing?.id ?? newRowId();
+    final id = _id;
     final product = Product(
       id: id,
       tenantId: existing?.tenantId ?? db.tenantId,
@@ -312,6 +316,10 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
       _busy = true;
       _error = null;
     });
+    if (!await askMoney(context, S.actionStock) || !mounted) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
     try {
       await catalog.saveProduct(product);
       if (qty > 0) await catalog.addStock(id, qty);

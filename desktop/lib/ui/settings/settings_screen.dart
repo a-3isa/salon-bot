@@ -3,9 +3,12 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/clock.dart';
 import '../../core/money.dart';
 import '../../core/windows.dart';
+import '../../data/booking_repo.dart';
 import '../../data/settings_repo.dart';
+import '../../db/app_db.dart' show AppDb;
 import '../../strings.dart';
 import '../format.dart';
 import '../money/money_widgets.dart';
@@ -102,6 +105,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _load() async {
     final db = ref.read(dbProvider);
+    final clock = ref.read(clockProvider);
+    final bookings = ref.read(bookingRepoProvider);
     final printerApi = ref.read(receiptPrinterProvider);
     try {
       final s = await SettingsRepo(db).load();
@@ -111,7 +116,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       } catch (_) {
         printers = const [];
       }
-      final clash = await _clashLines(s);
+      var clash = const <String>[];
+      try {
+        clash = await _clashLines(s, db, clock, bookings);
+      } catch (_) {
+        clash = const [];
+      }
       if (!mounted) return;
       setState(() {
         _name.text = s.name;
@@ -139,10 +149,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   /// One line for every window holding more bookings than the places, from
   /// today on, using the windows of [s].
-  Future<List<String>> _clashLines(SalonSettings s) async {
-    final db = ref.read(dbProvider);
-    final clock = ref.read(clockProvider);
-    final bookings = ref.read(bookingRepoProvider);
+  Future<List<String>> _clashLines(
+    SalonSettings s,
+    AppDb db,
+    Clock clock,
+    BookingRepo bookings,
+  ) async {
     final today = await workDayNow(db, clock);
     final clashes = await bookings.clashes(today);
     if (clashes.isEmpty) return const [];
@@ -208,6 +220,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // Everything from `ref` is taken now: nothing is read after an await.
     final container = ProviderScope.containerOf(context);
     final db = container.read(dbProvider);
+    final clock = container.read(clockProvider);
+    final bookings = container.read(bookingRepoProvider);
     final phone = _phone.text.trim();
     final logo = _logo;
     final printer = _printer;
@@ -219,6 +233,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // The saved copy is changed, so what this page does not own (edition,
       // day start) stays as it is.
       final s = await SettingsRepo(db).load();
+      // Bookings keep only a window number: new hours or a new window length
+      // would move every one of them. Refused while any is still to come.
+      if (hours.open != s.openMinute ||
+          hours.close != s.closeMinute ||
+          hours.length != s.windowLength) {
+        final today = await workDayNow(db, clock);
+        final ahead = await bookings.countFrom(today);
+        if (ahead > 0) {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _error = S.seHoursLocked(ahead);
+          });
+          return;
+        }
+      }
       s
         ..name = name
         ..phone = phone
@@ -231,7 +261,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ..daysAhead = days
         ..openingCash = cash;
       await saveSettings(container, s);
-      final clash = await _clashLines(s);
+      // The save is done. Only the clash strip can fail from here: the old
+      // strip stays and the save is still reported.
+      var clash = _clash;
+      try {
+        clash = await _clashLines(s, db, clock, bookings);
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _busy = false;

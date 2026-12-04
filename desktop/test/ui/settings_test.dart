@@ -101,6 +101,15 @@ Switch _switch(WidgetTester tester, String key) => tester.widget<Switch>(
 SignTheme _theme(WidgetTester tester) =>
     tester.element(_key('settings-screen')).sign;
 
+/// A booking repo whose clash read always fails.
+class _NoClashRepo extends BookingRepo {
+  _NoClashRepo(super.db, super.clock, super.staff);
+
+  @override
+  Future<List<Clash>> clashes(String fromDate) async =>
+      throw StateError('clash read failed');
+}
+
 void main() {
   testWidgets('settings change name, logo, phone, theme, prices, hours, '
       'places, printer and password; the password log is listed', (
@@ -390,6 +399,139 @@ void main() {
     await _type(tester, 'set-capacity', '3');
     await _tap(tester, _key('set-save'));
     expect(_key('set-clash-strip'), findsNothing);
+    await _flushToast(tester);
+  });
+
+  // Fix round 1: bookings keep only a window number, so new hours or a new
+  // window length would move them. Refused while any is still to come.
+  Future<String> addBarber(WidgetTester tester, AppHarness h) async {
+    final staff = StaffRepo(h.db, h.clock);
+    final id = (await tester.runAsync(
+      () => staff.add(
+        kind: 'barber',
+        name: 'أحمد',
+        role: 'حلاق',
+        workHours: '',
+        weeklyOff: 1,
+        rule: PercentRule(40),
+      ),
+    ))!;
+    return id;
+  }
+
+  Future<String> bookOn(
+    WidgetTester tester,
+    AppHarness h,
+    String barber,
+    String date,
+  ) async {
+    final service = (await _services(tester, h)).first.id;
+    final repo = BookingRepo(h.db, h.clock, StaffRepo(h.db, h.clock));
+    final r = await tester.runAsync(
+      () => repo.book(
+        customerName: 'عميل',
+        staffId: barber,
+        date: date,
+        window: 0,
+        serviceIds: [service],
+        walkIn: false,
+      ),
+    );
+    expect(r, isA<Booked>());
+    return (r as Booked).booking.id;
+  }
+
+  testWidgets('a future booking blocks changing open time, close time or '
+      'window length; nothing is saved', (tester) async {
+    final h = await _open(tester);
+    final barber = await addBarber(tester, h);
+    await bookOn(tester, h, barber, '2026-12-05');
+    final before = await _saved(tester, h);
+
+    for (final (key, value) in const [
+      ('set-open', '14:00'),
+      ('set-close', '2:00'),
+      ('set-length', '60'),
+    ]) {
+      await _type(tester, 'set-name', 'اسم جديد');
+      await _type(tester, key, value);
+      await _tap(tester, _key('set-save'));
+      expect(_key('set-error'), findsOneWidget, reason: key);
+      expect(find.text(S.seHoursLocked(1)), findsOneWidget, reason: key);
+      final after = await _saved(tester, h);
+      expect(after.name, before.name, reason: key);
+      expect(after.openMinute, before.openMinute, reason: key);
+      expect(after.closeMinute, before.closeMinute, reason: key);
+      expect(after.windowLength, before.windowLength, reason: key);
+      // Put the typed hours back for the next round.
+      await _type(tester, key, switch (key) {
+        'set-open' => '12:00',
+        'set-close' => '2:00',
+        _ => '120',
+      });
+    }
+  });
+
+  testWidgets('with only cancelled or past bookings the hours save', (
+    tester,
+  ) async {
+    final h = await _open(tester);
+    final barber = await addBarber(tester, h);
+    final cancelled = await bookOn(tester, h, barber, '2026-12-06');
+    final repo = BookingRepo(h.db, h.clock, StaffRepo(h.db, h.clock));
+    await tester.runAsync(() => repo.cancel(cancelled));
+    await bookOn(tester, h, barber, '2026-12-03');
+
+    await _type(tester, 'set-open', '13:00');
+    await _type(tester, 'set-close', '15:00');
+    await _tap(tester, _key('set-save'));
+    expect(_key('set-error'), findsNothing);
+    final ok = await _saved(tester, h);
+    expect([ok.openMinute, ok.closeMinute], [780, 900]);
+    await _flushToast(tester);
+  });
+
+  testWidgets('name and places still save with a future booking; the count '
+      'in the message is the bookings still to come', (tester) async {
+    final h = await _open(tester);
+    final barber = await addBarber(tester, h);
+    await bookOn(tester, h, barber, '2026-12-05');
+    await bookOn(tester, h, barber, '2026-12-06');
+
+    await _type(tester, 'set-name', 'صالون جديد');
+    await _type(tester, 'set-capacity', '4');
+    await _tap(tester, _key('set-save'));
+    expect(_key('set-error'), findsNothing);
+    final ok = await _saved(tester, h);
+    expect(ok.name, 'صالون جديد');
+    expect(ok.capacity, 4);
+    await _flushToast(tester);
+
+    await _type(tester, 'set-length', '60');
+    await _tap(tester, _key('set-save'));
+    expect(find.text(S.seHoursLocked(2)), findsOneWidget);
+  });
+
+  testWidgets('a failed clash read after a good save never says the save '
+      'failed', (tester) async {
+    final h = await _open(
+      tester,
+      overrides: [
+        bookingRepoProvider.overrideWith(
+          (ref) => _NoClashRepo(
+            ref.watch(dbProvider),
+            ref.watch(clockProvider),
+            ref.watch(staffRepoProvider),
+          ),
+        ),
+      ],
+    );
+    await _type(tester, 'set-name', 'صالون الفجر');
+    await _tap(tester, _key('set-save'));
+    expect(_key('set-error'), findsNothing);
+    expect(find.text(S.seFailed), findsNothing);
+    expect(find.text(S.seSaved), findsOneWidget);
+    expect((await _saved(tester, h)).name, 'صالون الفجر');
     await _flushToast(tester);
   });
 

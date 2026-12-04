@@ -524,6 +524,7 @@ abstract final class S {
   static const slRefused =
       'مش هينفع تصرف مرتب الشهر ده. يا لسه ماجاش، يا فيه شهر بعده اتصرف خلاص.';
   static const slFailed = 'الصرف ماتسجلش. جرب تاني.';
+  static const slChanged = 'المبلغ اتغير. اضغط صرف تاني وشوف المبلغ الجديد.';
   static String slDone(String name) => 'اتصرف مرتب $name';
   static const slPrintFailed = 'المرتب اتصرف، بس الإيصال ماتطبعش.';
   static const slNoStaff = 'مفيش حد في الفريق لسه.';
@@ -590,6 +591,9 @@ abstract final class S {
   static const seBadCapacity = 'عدد الزبائن في الموعد لازم يكون 1 أو أكتر.';
   static const seBadDays = 'عدد الأيام لازم يكون من 1 لـ 60.';
   static const seBadCash = 'الكاش لازم يكون رقم.';
+  static String seHoursLocked(int n) =>
+      'مش هينفع تغيّر ساعات الشغل أو طول الموعد وفيه $n حجز من النهارده '
+      'ورايح. الحجوزات هتتحرك من مكانها. الغي الحجوزات الأول.';
 
   // Settings: services
   static const svTitle = 'الخدمات والأسعار';

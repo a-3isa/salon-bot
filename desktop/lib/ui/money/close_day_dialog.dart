@@ -80,6 +80,10 @@ class _CloseDayDialogState extends ConsumerState<CloseDayDialog> {
       _busy = true;
       _error = null;
     });
+    if (!await askMoney(context, S.actionCloseDay) || !mounted) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
     try {
       final close = await money.closeDay(counted);
       if (!mounted) return;

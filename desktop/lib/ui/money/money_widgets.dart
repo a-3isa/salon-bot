@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../security/admin_lock.dart';
 import '../../strings.dart';
 import '../theme.dart';
+import '../widgets/lock_dialog.dart';
 
 /// `85 جنيه` for piastres.
 String pounds(int piastres) => S.payPounds(formatPounds(piastres));
@@ -106,3 +108,10 @@ class MoneyNote extends StatelessWidget {
     );
   }
 }
+
+/// Asks the money password again inside a box that was opened earlier (it
+/// asks nothing while the money scope is open). False when it was refused or
+/// cancelled: the caller writes nothing. A box left open after the scope
+/// closed (idle time) never saves without the password.
+Future<bool> askMoney(BuildContext context, String action) =>
+    askAdmin(context, action: action, scope: AdminScope.money);

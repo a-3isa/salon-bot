@@ -113,6 +113,20 @@ class BookingRepo {
     return row.read(n) ?? 0;
   }
 
+  /// Open and done bookings of every barber from [fromDate] (a work day) on.
+  Future<int> countFrom(String fromDate) async {
+    final n = _db.bookings.id.count();
+    final row =
+        await (_db.selectOnly(_db.bookings)
+              ..addColumns([n])
+              ..where(
+                _db.bookings.date.isBiggerOrEqualValue(fromDate) &
+                    _db.bookings.status.isIn(const ['open', 'done']),
+              ))
+            .getSingle();
+    return row.read(n) ?? 0;
+  }
+
   /// Every barber, date and window from [fromDate] on that holds more
   /// bookings than the salon's places.
   Future<List<Clash>> clashes(String fromDate) async {
