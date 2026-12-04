@@ -241,6 +241,9 @@ class _NavButtonState extends State<_NavButton> {
   Widget build(BuildContext context) {
     final t = context.sign;
     final fg = widget.selected ? t.ink : t.ht;
+    // The ring sits on the header (unselected) or on the page color
+    // (selected); the text color of each contrasts with its own ground.
+    final ringColor = fg;
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -260,7 +263,7 @@ class _NavButtonState extends State<_NavButton> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              border: _focused ? Border.all(color: t.tag, width: 3) : null,
+              border: _focused ? Border.all(color: ringColor, width: 3) : null,
             ),
             child: Text(
               widget.label,

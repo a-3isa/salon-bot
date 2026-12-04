@@ -312,6 +312,9 @@ void main() {
     expect(otherProcessWindow([(12, 55), (11, 100)], mine), 12);
     expect(otherProcessWindow([(11, 100)], mine), isNull);
     expect(otherProcessWindow([], mine), isNull);
+    // pid 0 means the window is gone.
+    expect(otherProcessWindow([(13, 0), (12, 55)], mine), 12);
+    expect(otherProcessWindow([(13, 0)], mine), isNull);
   });
 
   for (final theme in _themes) {
@@ -320,7 +323,16 @@ void main() {
     ) async {
       await pumpApp(tester, theme: theme);
       final ring = find.byKey(const ValueKey('nav-focus-ring'));
-      for (var i = 0; i < 12 && ring.evaluate().isEmpty; i++) {
+      final t = SignTheme.of(theme);
+      // Tab until an UNSELECTED tab (ring on the header) has focus.
+      bool onHeader() =>
+          ring.evaluate().isNotEmpty &&
+          ((tester.widget<Container>(ring).decoration! as BoxDecoration).border!
+                      as Border)
+                  .top
+                  .color ==
+              t.ht;
+      for (var i = 0; i < 12 && !onHeader(); i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pump();
       }
@@ -328,7 +340,11 @@ void main() {
       final box = tester.widget<Container>(ring);
       final border = (box.decoration! as BoxDecoration).border! as Border;
       expect(border.top.width, greaterThanOrEqualTo(3));
-      expect(border.top.color, SignTheme.of(theme).tag);
+      // The first focused tab is unselected: its ring sits on the header.
+      expect(border.top.color, t.ht);
+      expect(_contrast(border.top.color, t.head), greaterThanOrEqualTo(3));
+      // The selected tab (page color) must show its ring too.
+      expect(_contrast(t.ink, t.gd), greaterThanOrEqualTo(3));
     });
   }
 

@@ -65,7 +65,8 @@ bool claimSingleInstance(String name) {
 /// the second copy from bringing its own window forward.
 int? otherProcessWindow(List<(int, int)> windows, int ownPid) {
   for (final (hwnd, pid) in windows) {
-    if (pid != ownPid) return hwnd;
+    // pid 0: the window was destroyed while we looked.
+    if (pid != 0 && pid != ownPid) return hwnd;
   }
   return null;
 }
@@ -102,12 +103,15 @@ void bringFirstWindowForward() {
         'SetForegroundWindow',
       );
   final cls = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16();
+  // The runner's window title (windows/runner/main.cpp): keeps another
+  // Flutter app from being brought forward.
+  final title = 'salon_desk'.toNativeUtf16();
   final pidOut = calloc<Uint32>();
   try {
     final windows = <(int, int)>[];
     var hwnd = 0;
     for (var i = 0; i < 50; i++) {
-      hwnd = findEx(0, hwnd, cls, nullptr);
+      hwnd = findEx(0, hwnd, cls, title);
       if (hwnd == 0) break;
       threadProcess(hwnd, pidOut);
       windows.add((hwnd, pidOut.value));
@@ -119,6 +123,7 @@ void bringFirstWindowForward() {
     }
   } finally {
     calloc.free(cls);
+    calloc.free(title);
     calloc.free(pidOut);
   }
 }
