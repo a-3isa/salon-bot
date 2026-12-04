@@ -25,7 +25,8 @@ class BarberDay {
   final int share;
 }
 
-/// The money of one work day.
+/// The money of one work day. It mixes dates on purpose: barber totals
+/// follow the cut rows of the day, money by method follows payment dates.
 class DaySummary {
   const DaySummary({
     required this.date,
@@ -46,8 +47,8 @@ class DaySummary {
 }
 
 /// What should be in the cash drawer at the end of a work day.
-class Drawer {
-  const Drawer({
+class CashDrawer {
+  const CashDrawer({
     required this.date,
     required this.opening,
     required this.cash,
@@ -57,6 +58,9 @@ class Drawer {
   });
 
   final String date;
+
+  /// Opening cash comes from the CURRENT setting, also for past days (a
+  /// saved close row keeps its own expected).
   final int opening;
 
   /// Net cash payments dated this day.
@@ -114,6 +118,18 @@ class NothingToPay implements Exception {
   String toString() => 'NothingToPay(due: $due)';
 }
 
+/// Thrown by [MoneyRepo.paySalary] for a month that may not be paid: not
+/// `YYYY-MM`, after the current work month, or before the latest month that
+/// already has a salary payment for this barber.
+class SalaryRefused implements Exception {
+  const SalaryRefused(this.month);
+
+  final String month;
+
+  @override
+  String toString() => 'SalaryRefused(month: $month)';
+}
+
 const _methods = ['cash', 'card', 'instapay', 'wallet'];
 
 /// Day totals, the cash drawer, expenses, advances, salaries and closing.
@@ -148,23 +164,31 @@ class MoneyRepo {
       t[1] += c.price;
       t[2] += c.share;
     }
+    final names = {
+      for (final r in await _db.select(_db.staff).get()) r.id: r.name,
+    };
+    final ids = byBarber.keys.toList()
+      ..sort((a, b) {
+        final c = (names[a] ?? '').compareTo(names[b] ?? '');
+        return c != 0 ? c : a.compareTo(b);
+      });
     return DaySummary(
       date: date,
       incomeByMethod: income,
       expenses: await _expensesOn(date),
       barbers: [
-        for (final e in byBarber.entries)
+        for (final id in ids)
           BarberDay(
-            staffId: e.key,
-            count: e.value[0],
-            income: e.value[1],
-            share: e.value[2],
+            staffId: id,
+            count: byBarber[id]![0],
+            income: byBarber[id]![1],
+            share: byBarber[id]![2],
           ),
       ],
     );
   }
 
-  Future<Drawer> drawer(String date) async {
+  Future<CashDrawer> drawer(String date) async {
     final settings = await SettingsRepo(_db).load();
     final cash = await (_db.select(
       _db.payments,
@@ -175,7 +199,7 @@ class MoneyRepo {
     final sal = await (_db.select(
       _db.salaryPayments,
     )..where((s) => s.date.equals(date))).get();
-    return Drawer(
+    return CashDrawer(
       date: date,
       opening: settings.openingCash,
       cash: _sum(cash.map((p) => p.amount)),
@@ -197,7 +221,10 @@ class MoneyRepo {
     if (amount <= 0) throw ArgumentError.value(amount, 'amount');
     if (name.trim().isEmpty) throw ArgumentError.value(name, 'name');
     final day = date ?? await workDayNow(_db, _clock);
-    if (await _isClosed(day)) return false;
+    // Today stays open for expenses even after a close (the day can be
+    // closed again); only an earlier closed day is refused.
+    final today = await workDayNow(_db, _clock);
+    if (day.compareTo(today) < 0 && await _isClosed(day)) return false;
     await _db
         .into(_db.expenses)
         .insert(
@@ -238,6 +265,7 @@ class MoneyRepo {
   /// Gives an advance to [staffId] today. [amount] must be above 0.
   Future<void> addAdvance(String staffId, int amount) async {
     if (amount <= 0) throw ArgumentError.value(amount, 'amount');
+    await _staffRow(staffId);
     final today = await workDayNow(_db, _clock);
     await _db
         .into(_db.advances)
@@ -283,9 +311,22 @@ class MoneyRepo {
   /// Throws [NothingToPay] when the due is 0 or less.
   Future<SalarySlip> paySalary(String staffId, String month) =>
       _db.transaction(() async {
+        final s = await _staffRow(staffId);
+        final today = await workDayNow(_db, _clock);
+        if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month) ||
+            month.compareTo(today.substring(0, 7)) > 0) {
+          throw SalaryRefused(month);
+        }
+        final earlier =
+            await (_db.select(_db.salaryPayments)..where(
+                  (p) =>
+                      p.staffId.equals(staffId) &
+                      p.month.isBiggerThanValue(month),
+                ))
+                .get();
+        if (earlier.isNotEmpty) throw SalaryRefused(month);
         final w = await wage(staffId, month);
         if (w.due <= 0) throw NothingToPay(w.due);
-        final today = await workDayNow(_db, _clock);
         final row = await _db
             .into(_db.salaryPayments)
             .insertReturning(
@@ -296,9 +337,6 @@ class MoneyRepo {
                 amount: w.due,
               ),
             );
-        final s = await (_db.select(
-          _db.staff,
-        )..where((t) => t.id.equals(staffId))).getSingle();
         return SalarySlip(
           id: row.id,
           staffId: staffId,
@@ -333,6 +371,14 @@ class MoneyRepo {
           ),
         );
   });
+
+  Future<StaffData> _staffRow(String id) async {
+    final s = await (_db.select(
+      _db.staff,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (s == null) throw ArgumentError.value(id, 'staffId', 'unknown');
+    return s;
+  }
 
   Future<bool> _isClosed(String date) async =>
       (await (_db.select(_db.dayCloses)

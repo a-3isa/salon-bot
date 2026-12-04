@@ -4,6 +4,7 @@ import 'package:salon_desk/core/payout.dart';
 import 'package:salon_desk/data/cut_repo.dart';
 import 'package:salon_desk/data/money_repo.dart';
 import 'package:salon_desk/data/sale_repo.dart';
+import 'package:salon_desk/data/settings_repo.dart';
 import 'package:salon_desk/data/staff_repo.dart';
 import 'package:salon_desk/db/app_db.dart' hide PayRule;
 
@@ -124,11 +125,15 @@ void main() {
     final row = await db.select(db.expenses).getSingle();
     expect([row.name, row.amount], ['soap2', 2500]);
 
+    // Dated today after closing is allowed (the day can be closed again).
+    expect(await money.addExpense(name: 'late', amount: 100), isTrue);
+    // Backdated to an earlier closed day is refused.
+    clock.now = DateTime(2026, 5, 11, 14);
     expect(
-      await money.addExpense(name: 'late', amount: 100, date: '2026-05-10'),
+      await money.addExpense(name: 'old', amount: 100, date: '2026-05-10'),
       isFalse,
     );
-    expect(await db.select(db.expenses).get(), hasLength(1));
+    expect(await db.select(db.expenses).get(), hasLength(2));
     // An open day still takes expenses.
     expect(
       await money.addExpense(name: 'ok', amount: 100, date: '2026-05-09'),
@@ -239,5 +244,132 @@ void main() {
     final c = await money.closeDay(65000);
     expect(c.date, '2026-05-10');
     expect(c.expected, 65000);
+  });
+
+  group('fix round 1', () {
+    test('pay later month then earlier month is refused; one row', () async {
+      await pay(15000);
+      clock.now = DateTime(2026, 6, 2, 14);
+      await money.paySalary(barber, '2026-06');
+      await expectLater(
+        money.paySalary(barber, '2026-05'),
+        throwsA(isA<SalaryRefused>()),
+      );
+      expect(await db.select(db.salaryPayments).get(), hasLength(1));
+    });
+
+    test('future and malformed months are refused', () async {
+      await pay(15000);
+      for (final m in ['2026-06', '2026-5', 'abc', '2026-13', '']) {
+        await expectLater(
+          money.paySalary(barber, m),
+          throwsA(isA<SalaryRefused>()),
+          reason: m,
+        );
+      }
+      expect(await db.select(db.salaryPayments).get(), isEmpty);
+    });
+
+    test('paying the current month twice is NothingToPay', () async {
+      await pay(15000);
+      await money.paySalary(barber, '2026-05');
+      await expectLater(
+        money.paySalary(barber, '2026-05'),
+        throwsA(isA<NothingToPay>()),
+      );
+    });
+
+    test('unknown staff is refused', () async {
+      await expectLater(money.addAdvance('nope', 100), throwsArgumentError);
+      await expectLater(
+        money.paySalary('nope', '2026-05'),
+        throwsArgumentError,
+      );
+      expect(await db.select(db.advances).get(), isEmpty);
+    });
+
+    test('barbers are sorted by name', () async {
+      await pay(8000, by: barber2);
+      await pay(15000);
+      final names = [
+        for (final b in (await money.day('2026-05-10')).barbers) b.staffId,
+      ];
+      expect(names, [barber, barber2]);
+    });
+
+    test('slip fields are exact', () async {
+      final s = await addBarber(SalaryRule(300000), 'Worker');
+      await money.addAdvance(s, 50000);
+      final slip = await money.paySalary(s, '2026-05');
+      expect(
+        [
+          slip.staffName,
+          slip.base,
+          slip.shares,
+          slip.carry,
+          slip.advances,
+          slip.paidBefore,
+          slip.date,
+          slip.month,
+        ],
+        ['Worker', 300000, 0, 0, 50000, 0, '2026-05-10', '2026-05'],
+      );
+    });
+
+    test('a changed opening setting moves the drawer', () async {
+      await writeSetting(db, 'openingCash', '10000');
+      expect((await money.drawer('2026-05-10')).expected, 10000);
+    });
+
+    test('cash refund and method move in the drawer', () async {
+      final p = await pay(15000);
+      final id = await cutIdOf(p);
+      clock.now = DateTime(2026, 5, 11, 14);
+      await cuts.edit(
+        id,
+        CutEdit(
+          customerName: 'Ali',
+          staffId: barber,
+          serviceId: service,
+          date: '2026-05-10',
+          method: 'card',
+          price: 15000,
+          minuteOfDay: 840,
+        ),
+        reason: 'wrong method',
+        settled: true,
+        newReceipt: false,
+      );
+      final d = await money.drawer('2026-05-11');
+      expect(d.cash, -15000);
+      expect((await money.day('2026-05-11')).incomeByMethod['card'], 15000);
+    });
+
+    test('a cut at 2 AM on the 1st belongs to the previous month', () async {
+      clock.now = DateTime(2026, 6, 1, 2);
+      await pay(15000);
+      expect((await money.wage(barber, '2026-05')).shares, 6000);
+      expect((await money.wage(barber, '2026-06')).shares, 0);
+    });
+
+    test('a barber who started mid-month and one who left', () async {
+      final s = await addBarber(SalaryRule(100000), 'Mid');
+      expect((await money.wage(s, '2026-05')).base, 100000);
+      expect((await money.wage(s, '2026-04')).base, 0);
+      clock.now = DateTime(2026, 7, 1, 14);
+      expect((await money.wage(s, '2026-07')).carry, 200000);
+    });
+
+    test('wage for a month with no base is 0 base', () async {
+      final w = await money.wage(barber, '2026-02');
+      expect([w.base, w.due], [0, 0]);
+    });
+
+    test('day() leaves out a cancelled cut', () async {
+      final p = await pay(15000);
+      await cuts.cancel(await cutIdOf(p), reason: 'wrong one');
+      final b = (await money.day('2026-05-10')).barbers;
+      expect(b, isEmpty);
+    });
   });
 }
