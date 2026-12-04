@@ -162,6 +162,17 @@ Future<Uint8List> receiptPng(ReceiptData d) async {
       logo = null; // bad logo bytes: print the receipt without it
     }
   }
+  try {
+    return await widgetPng(ReceiptWidget(d, logoImage: logo));
+  } finally {
+    logo?.dispose();
+  }
+}
+
+/// Draws [child] off screen, [receiptPixelWidth] px wide, and returns it as a
+/// PNG. [child] must be 288 logical px wide (the 80 mm paper). The one place
+/// that does the off-screen drawing: receipts and printed records use it.
+Future<Uint8List> widgetPng(Widget child) async {
   final holder = RenderPositionedBox(alignment: Alignment.topLeft);
   final view = WidgetsBinding.instance.platformDispatcher.implicitView ??
       WidgetsBinding.instance.platformDispatcher.views.first;
@@ -184,7 +195,7 @@ Future<Uint8List> receiptPng(ReceiptData d) async {
   final owner = BuildOwner(focusManager: FocusManager());
   final root = _OffscreenRoot(
     container: holder,
-    child: RepaintBoundary(child: ReceiptWidget(d, logoImage: logo)),
+    child: RepaintBoundary(child: child),
   ).attach(owner);
   pipeline
     ..flushLayout()
@@ -196,9 +207,8 @@ Future<Uint8List> receiptPng(ReceiptData d) async {
   final image = await boundary.toImage(pixelRatio: _pixelRatio);
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
   image.dispose();
-  logo?.dispose();
 
-  // Unmount so nothing of the receipt stays alive.
+  // Unmount so nothing of the drawing stays alive.
   _OffscreenRoot(container: holder, child: const SizedBox()).attach(owner, root);
   owner.buildScope(root);
   owner.finalizeTree();

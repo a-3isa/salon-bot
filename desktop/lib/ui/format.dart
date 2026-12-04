@@ -1,0 +1,60 @@
+import '../strings.dart';
+
+/// `4 ديسمبر` for a work day `2026-12-04` (the text itself when it is not a
+/// day).
+String shortDate(String iso) {
+  if (iso.length < 10) return iso;
+  final m = int.tryParse(iso.substring(5, 7));
+  final d = int.tryParse(iso.substring(8, 10));
+  if (m == null || d == null || m < 1 || m > 12) return iso;
+  return '$d ${S.months[m - 1]}';
+}
+
+/// `3:40` (12-hour clock, no am or pm) of a local time.
+String clockText(DateTime local) {
+  final h = (local.hour + 11) % 12 + 1;
+  return '$h:${local.minute.toString().padLeft(2, '0')}';
+}
+
+/// The word for a payment method key (`cash`, `card`, `instapay`, `wallet`).
+String methodLabel(String method) => switch (method) {
+  'cash' => S.methodCash,
+  'card' => S.methodCard,
+  'instapay' => S.methodInstapay,
+  'wallet' => S.methodWallet,
+  _ => method,
+};
+
+/// `YYYY-MM-DD` of a date.
+String isoDay(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
+/// The work day [n] days after (or before, when negative) [iso].
+String plusDays(String iso, int n) {
+  final d = DateTime.parse(iso);
+  return isoDay(DateTime.utc(d.year, d.month, d.day + n));
+}
+
+/// Whether [text] is a real day written `YYYY-MM-DD`.
+bool isDayText(String text) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) return false;
+  final p = DateTime.tryParse(text);
+  return p != null && isoDay(p) == text;
+}
+
+/// Digits of any script to `0-9`, so `٣:٤٠` reads as `3:40`.
+String latinDigits(String text) {
+  final out = StringBuffer();
+  for (final r in text.runes) {
+    if (r >= 0x0660 && r <= 0x0669) {
+      out.writeCharCode(0x30 + r - 0x0660);
+    } else if (r >= 0x06F0 && r <= 0x06F9) {
+      out.writeCharCode(0x30 + r - 0x06F0);
+    } else {
+      out.writeCharCode(r);
+    }
+  }
+  return out.toString();
+}

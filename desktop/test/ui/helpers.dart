@@ -1,22 +1,60 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salon_desk/core/clock.dart';
 import 'package:salon_desk/data/settings_repo.dart';
 import 'package:salon_desk/db/app_db.dart';
+import 'package:salon_desk/printing/receipt_data.dart';
+import 'package:salon_desk/printing/receipt_printer.dart';
+import 'package:salon_desk/printing/record_sheet.dart';
 import 'package:salon_desk/security/admin_lock.dart';
 import 'package:salon_desk/ui/app.dart';
 
 /// The password every test salon uses.
 const testPassword = '1234';
 
+/// A printer that never reaches a real one. It answers [result] and counts
+/// the jobs. [pumpApp] puts one in every app it builds.
+class FakeReceiptPrinter implements ReceiptPrinter {
+  FakeReceiptPrinter([this.result = PrintResult.ok]);
+
+  PrintResult result;
+  int calls = 0;
+
+  @override
+  Future<List<String>> printers() async => ['P1'];
+
+  @override
+  Future<PrintResult> printPng(Uint8List png, String printer) async {
+    calls++;
+    return result;
+  }
+}
+
 /// What [pumpApp] built, so a test can reach the database, clock and lock.
+/// [printer] is the fake printer, [receipts] and [records] are what the fake
+/// renderers were asked to draw.
 class AppHarness {
-  AppHarness(this.db, this.clock, this.lock);
+  AppHarness(
+    this.db,
+    this.clock,
+    this.lock, {
+    FakeReceiptPrinter? printer,
+    List<ReceiptData>? receipts,
+    List<RecordData>? records,
+  }) : printer = printer ?? FakeReceiptPrinter(),
+       receipts = receipts ?? [],
+       records = records ?? [];
 
   final AppDb db;
   final FakeClock clock;
   final AdminLock lock;
+  final FakeReceiptPrinter printer;
+  final List<ReceiptData> receipts;
+  final List<RecordData> records;
 }
 
 /// Runs the whole app on a memory database with sample data: a salon name,
@@ -27,6 +65,7 @@ Future<AppHarness> pumpApp(
   String theme = 'signboard',
   String edition = 'offline',
   FakeClock? clock,
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -36,6 +75,9 @@ Future<AppHarness> pumpApp(
   final db = AppDb.memory();
   addTearDown(() => tester.runAsync(db.close));
   final lock = AdminLock(db, fake);
+  final printer = FakeReceiptPrinter();
+  final receipts = <ReceiptData>[];
+  final records = <RecordData>[];
 
   // Real isolates and database work need real time, not the test clock.
   await tester.runAsync(() async {
@@ -56,12 +98,30 @@ Future<AppHarness> pumpApp(
         dbProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(fake),
         adminLockProvider.overrideWithValue(lock),
+        // Nothing in a test may reach the real printer.
+        receiptPrinterProvider.overrideWithValue(printer),
+        receiptRendererProvider.overrideWithValue((d) async {
+          receipts.add(d);
+          return Uint8List.fromList([1, 2, 3]);
+        }),
+        recordRendererProvider.overrideWithValue((d) async {
+          records.add(d);
+          return Uint8List.fromList([1, 2, 3]);
+        }),
+        ...overrides,
       ],
       child: const SalonApp(),
     ),
   );
   await settleApp(tester);
-  return AppHarness(db, fake, lock);
+  return AppHarness(
+    db,
+    fake,
+    lock,
+    printer: printer,
+    receipts: receipts,
+    records: records,
+  );
 }
 
 /// Lets database streams and microtasks deliver, then draws.

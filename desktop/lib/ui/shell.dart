@@ -9,8 +9,10 @@ import '../db/app_db.dart' hide PayRule;
 import '../security/admin_lock.dart';
 import '../strings.dart';
 import 'bookings/bookings_screen.dart';
+import 'cuts/cuts_screen.dart';
 import 'pay/pay_screen.dart';
 import 'providers.dart';
+import 'staff/staff_screen.dart';
 import 'theme.dart';
 import 'widgets/lock_dialog.dart';
 
@@ -158,6 +160,23 @@ class _AppShellState extends ConsumerState<AppShell> {
             _paying = true;
           }),
         ),
+      );
+    }
+    if (_tab == _Tab.cuts) {
+      return KeyedSubtree(
+        key: const ValueKey('body-cuts'),
+        child: CutsScreen(
+          onNewSale: () => setState(() {
+            _payBooking = null;
+            _paying = true;
+          }),
+        ),
+      );
+    }
+    if (_tab == _Tab.team) {
+      return const KeyedSubtree(
+        key: ValueKey('body-team'),
+        child: StaffScreen(),
       );
     }
     return _Placeholder(key: ValueKey('body-${_tab.name}'));

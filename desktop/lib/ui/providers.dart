@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/clock.dart';
 import '../data/booking_repo.dart';
 import '../data/catalog_repo.dart';
+import '../data/cut_repo.dart';
+import '../data/money_repo.dart';
 import '../data/sale_repo.dart';
 import '../data/settings_repo.dart';
 import '../data/staff_repo.dart';
 import '../db/app_db.dart';
 import '../printing/receipt_data.dart';
 import '../printing/receipt_printer.dart';
+import '../printing/record_sheet.dart';
 import '../printing/safe_print.dart';
 import '../security/admin_lock.dart';
 
@@ -74,6 +77,24 @@ final saleRepoProvider = Provider<SaleRepo>(
   ),
 );
 
+/// The cuts list, edits, cancels and product refunds.
+final cutRepoProvider = Provider<CutRepo>(
+  (ref) => CutRepo(
+    ref.watch(dbProvider),
+    ref.watch(clockProvider),
+    ref.watch(staffRepoProvider),
+  ),
+);
+
+/// Wages, advances and the cash drawer.
+final moneyRepoProvider = Provider<MoneyRepo>(
+  (ref) => MoneyRepo(
+    ref.watch(dbProvider),
+    ref.watch(clockProvider),
+    ref.watch(staffRepoProvider),
+  ),
+);
+
 /// The printer. Tests override it with a fake so nothing reaches a real one.
 final receiptPrinterProvider = Provider<ReceiptPrinter>(
   (ref) => WindowsReceiptPrinter(),
@@ -84,3 +105,8 @@ final receiptRendererProvider =
     Provider<Future<Uint8List?> Function(ReceiptData)>(
       (ref) => safeReceiptPng,
     );
+
+/// Draws a staff record as a picture, or null when that fails. Tests
+/// override it.
+final recordRendererProvider =
+    Provider<Future<Uint8List?> Function(RecordData)>((ref) => safeRecordPng);

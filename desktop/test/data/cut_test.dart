@@ -1029,5 +1029,30 @@ void main() {
       expect(await n('012'), 1);
       expect(await n('name'), 3);
     });
+
+    test('list reads once what watch emits, and the edited filter splits '
+        'untouched cuts from changed ones', () async {
+      final a = await pay([service(cutService, 15000)], name: 'A');
+      await pay([service(cutService, 15000)], name: 'B');
+      await ok(
+        repo.edit(
+          await cutIdOf(a),
+          ed(customerName: 'A', price: 16000),
+          reason: 'fix',
+          settled: true,
+          newReceipt: false,
+        ),
+      );
+      Future<List<String>> names(CutFilter f) async => [
+        for (final r in await repo.list(f, CutSort.customer)) r.customerName,
+      ];
+      expect(await names(const CutFilter()), ['A', 'B']);
+      expect(await names(const CutFilter(edited: true)), ['A']);
+      expect(await names(const CutFilter(edited: false)), ['B']);
+      expect(
+        [for (final r in await repo.list(const CutFilter(), CutSort.customer)) r.id],
+        [for (final r in await list(const CutFilter(), CutSort.customer)) r.id],
+      );
+    });
   });
 }

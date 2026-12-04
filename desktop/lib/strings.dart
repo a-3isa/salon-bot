@@ -237,4 +237,192 @@ abstract final class S {
   static const payPrintFailed = 'الإيصال ماتطبعش. القصة اتحفظت.';
   static const payClockWentBack =
       'ساعة الجهاز رجعت لورا. اظبط الساعة عشان الوقت يطلع صح.';
+
+  // Cuts screen (words as in the mockup)
+  static const ctSearchLabel = 'بحث';
+  static const ctSearchHint = 'زبون أو رقم إيصال';
+  static const ctPeriod = 'المدة';
+  static const ctYesterday = 'امبارح';
+  static const ctWeek = 'آخر 7 أيام';
+  static const ctMonth = 'الشهر ده';
+  static const ctRange = 'من يوم ليوم';
+  static const ctAll = 'كله';
+  static const ctFrom = 'من';
+  static const ctTo = 'إلى';
+  static const ctAny = 'الكل';
+  static const ctService = 'الخدمة';
+  static const ctMethod = 'الدفع';
+  static const ctPrice = 'السعر';
+  static const ctStatus = 'الحالة';
+  static const ctPriceUnder80 = 'أقل من 80';
+  static const ctPrice80to120 = '80 إلى 120';
+  static const ctPriceOver120 = 'أكتر من 120';
+  static const stOk = 'سليمة';
+  static const stEdited = 'اتعدلت';
+  static const stCancelled = 'اتلغت';
+  static const ctClear = 'امسح الفلاتر';
+  static const ctColDate = 'التاريخ';
+  static const ctColTime = 'الساعة';
+  static const ctColCustomer = 'الزبون';
+  static const ctColBarber = 'الحلاق';
+  static const ctColService = 'الخدمة';
+  static const ctColPrice = 'السعر';
+  static const ctColShare = 'نصيبه';
+  static const ctColMethod = 'الدفع';
+  static const ctColReceipt = 'إيصال';
+  static const ctEdit = 'عدّل';
+  static const ctEmpty = 'مفيش قصات بالفلاتر دي. امسح الفلاتر وجرب تاني.';
+  static const ctLoadFailed = 'مقدرتش أفتح القصات. جرب تاني.';
+  static const ctTotalCuts = 'القصات';
+  static const ctTotalIncome = 'الدخل قبل الخصم';
+  static const ctTotalShares = 'نصيب الحلاقين';
+  static const ctTotalSalon = 'للصالون';
+
+  // Edit a cut
+  static String ceTitle(String name) => 'تعديل قصة $name';
+  static const ceCustomer = 'الزبون';
+  static const ceBarber = 'الحلاق';
+  static const ceService = 'الخدمة';
+  static const cePrice = 'السعر';
+  static const ceDate = 'التاريخ (سنة-شهر-يوم)';
+  static const ceTime = 'الساعة';
+  static const cePay = 'الدفع';
+  static const ceReason = 'سبب التعديل أو الإلغاء (لازم)';
+  static const ceReasonHint = 'مثال: اتسجلت على عمر بالغلط';
+  static const ceSave = 'احفظ التعديل';
+  static const ceSavePrint = 'احفظ واطبع إيصال جديد';
+  static const ceCancel = 'الغي القصة';
+  static const ceViewReceipt = 'شوف الإيصال';
+  static const ceCancelledNote = 'القصة دي اتلغت. تقدر تشوفها بس.';
+  static const ceWhat = 'إيه اللي هيتغير';
+  static const ceNothing = 'لسه ماغيرتش حاجة.';
+  static const ceHistory = 'سجل القصة';
+  static const ceNoHistory = 'مفيش تعديلات لسه.';
+  static const ceNeedName = 'اكتب اسم الزبون.';
+  static const ceBadPrice = 'السعر لازم يكون رقم.';
+  static const ceBadTime = 'اكتب الساعة زي 3:40.';
+  static const ceNeedDate = 'اختار التاريخ.';
+  static const ceNeedReason = 'اكتب سبب التعديل.';
+  static const ceNeedCancelReason = 'اكتب سبب الإلغاء الأول.';
+  static const ceBadValue = 'فيه قيمة مش مظبوطة.';
+  static const ceNotFound = 'القصة دي مش موجودة.';
+  static const ceFailed = 'التعديل ماتسجلش. جرب تاني.';
+  static String ceShareOf(String name) => 'نصيب $name';
+  static String cePaidDiff(String pounds) => 'الزبون دفع الفرق $pounds جنيه';
+  static String ceBackDiff(String pounds) => 'رجّعنا للزبون $pounds جنيه';
+  static const ceSaved = 'التعديل اتحفظ';
+  static const ceCancelTitle = 'تلغي القصة؟';
+  static String ceCancelText(String price, String share, String barber) =>
+      'هيرجع للزبون $price جنيه، وينزل $share من نصيب $barber. '
+      'القصة هتفضل ظاهرة كملغية.';
+  static const ceCancelYes = 'أيوه، الغيها';
+  static const ceCancelledToast = 'القصة اتلغت';
+  static const ceHistoryCancelled = 'اتلغت';
+  static const ceBecame = 'بقى';
+  static const ceWhy = 'السبب';
+  static const actionEditCut = 'تعدل قصة';
+  static const actionCancelCut = 'تلغي قصة';
+  static const actionRefund = 'ترجّع منتج';
+
+  // The receipt of a cut and its product refunds
+  static const crProducts = 'المنتجات';
+  static const crRefund = 'رجّع';
+  static const crRefunded = 'اترجّع';
+  static const crNoProducts = 'مفيش منتجات في الإيصال ده.';
+  static String crReasonTitle(String name) => 'ترجّع $name؟';
+  static const crReasonLabel = 'سبب الاسترجاع';
+  static const crNeedReason = 'اكتب سبب الاسترجاع.';
+  static const crDone = 'المنتج رجع للمخزن';
+  static const crAlready = 'المنتج ده اترجّع قبل كده.';
+  static const crFailed = 'الاسترجاع ماتسجلش. جرب تاني.';
+
+  // Team screen (words as in the mockup)
+  static const stBarbers = 'الحلاقين';
+  static const stWorkers = 'العاملين';
+  static const stNewBarber = 'حلاق جديد';
+  static const stNewWorker = 'عامل جديد';
+  static const stOffToday = 'إجازة النهارده';
+  static const stBackToWork = 'ارجع الشغل';
+  static const stIsOff = 'إجازة النهارده';
+  static const stWorking = 'شغال النهارده';
+  static const stWorkingWorker = 'في الشغل النهارده';
+  static String stOffWarn(int n) => 'خد بالك: عنده $n حجز لسه ماتنقلش';
+  static const stOffMarked = 'اتسجلت إجازة';
+  static const dayLetters = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'];
+  static const stDayOff = 'إجازة';
+  static const stRecordBtn = 'شوف قصاته ونصيبه';
+  static const stPayBtn = 'حسابه';
+  static const stEditBtn = 'تعديل';
+  static const stUnlock = 'افتح الأرقام';
+  static const stHours = 'الشغل';
+  static String stCountMonth(int n) => 'قصات الشهر: $n';
+  static String stShareMonth(String pounds) => 'نصيبه: $pounds جنيه';
+  static String stSalary(String pounds) => 'المرتب: $pounds جنيه';
+  static const stLoadFailed = 'مقدرتش أفتح الفريق. جرب تاني.';
+  static const stNoStaff = 'مفيش حد هنا لسه.';
+  static const actionStaffNumbers = 'تشوف الأرقام';
+  static const actionStaffRecord = 'تشوف السجل';
+  static const actionStaffPay = 'تغير طريقة الحساب';
+  static const actionStaffAdd = 'تضيف للفريق';
+  static const actionStaffEdit = 'تعدل بيانات الفريق';
+
+  // Add or edit a person
+  static const sfNewBarber = 'حلاق جديد';
+  static const sfNewWorker = 'عامل جديد';
+  static String sfEdit(String name) => 'تعديل $name';
+  static const sfName = 'الاسم';
+  static const sfRole = 'الشغلانة';
+  static const sfHours = 'ساعات الشغل';
+  static const sfSalary = 'المرتب';
+  static const sfPct = 'نسبته %';
+  static const sfWeekly = 'يوم الإجازة';
+  static const sfRemove = 'شيله من الفريق';
+  static const sfBarberRole = 'حلاق';
+  static const sfNeedName = 'اكتب الاسم.';
+  static const sfBadSalary = 'المرتب لازم رقم.';
+  static const sfBadPct = 'النسبة من 0 إلى 100.';
+  static const sfHasBookings = 'عنده حجوزات جاية. انقلها الأول.';
+  static const sfLastBarber = 'لازم يفضل حلاق واحد على الأقل.';
+  static const sfRemoved = 'اتشال من الفريق';
+  static const sfSaved = 'اتحفظ';
+  static const sfFailed = 'ماتسجلش. جرب تاني.';
+
+  // A person's record
+  static String rcTitle(String name) => 'سجل $name';
+  static const recToday = 'اليوم';
+  static const recWeek = 'الأسبوع';
+  static const recMonth = 'الشهر';
+  static const recAll = 'كله';
+  static const recShareSince = 'نصيبه من أول الشهر';
+  static const recCuts = 'عدد القصات';
+  static const recIncome = 'دخّل للصالون';
+  static const recPayKind = 'بيتحاسب';
+  static const recBase = 'المرتب';
+  static const recAdvances = 'سلف';
+  static const recPaid = 'اتصرفله';
+  static const recDue = 'فاضل ليه';
+  static const recPrint = 'اطبع كشف حسابه';
+  static const recNoCuts = 'مفيش قصات في المدة دي.';
+  static const recPrintFailed = 'الكشف ماتطبعش.';
+  static const recSheetTitle = 'كشف حساب';
+  static const recShares = 'نصيبه';
+  static const recAllCuts = 'كل القصات';
+  static const recLast7 = 'آخر 7 أيام';
+  static String recPercent(int p) => 'نسبة $p%';
+  static const recSalaryKind = 'مرتب ثابت';
+  static String recCutsN(int n) => n == 1 ? 'قصة واحدة' : '$n قصات';
+
+  // How a barber is paid
+  static String psTitle(String name) => '$name بيتحاسب إزاي';
+  static const psPercent = 'نسبة';
+  static const psPercentHint = 'بياخد نسبة من كل قصة.';
+  static const psPercentUnit = '% من كل قصة';
+  static const psSalary = 'مرتب ثابت';
+  static const psSalaryHint = 'مرتب كل شهر، من غير نسبة.';
+  static const psSalaryUnit = 'جنيه في الشهر';
+  static const psNote =
+      'التغيير يمشي على القصات الجديدة. القصات القديمة تفضل زي ما هي.';
+  static const psBadPct = 'النسبة من 0 إلى 100';
+  static const psBadSalary = 'المرتب لازم رقم من صفر وفوق.';
+  static const psSaved = 'اتحفظ. يمشي على القصات الجديدة.';
 }

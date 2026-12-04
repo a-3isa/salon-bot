@@ -13,7 +13,8 @@ import 'staff_repo.dart';
 /// What the cuts list is narrowed to. Every field is optional, and all the
 /// ones that are set must match. Dates are work days (`YYYY-MM-DD`), both
 /// ends included. [status] is `saved` or `cancelled`. [search] looks in the
-/// customer name and in every receipt number of the sale. Prices are
+/// customer name and in every receipt number of the sale. [edited] keeps only
+/// cuts that were changed (true) or never changed (false). Prices are
 /// piastres.
 class CutFilter {
   const CutFilter({
@@ -26,10 +27,12 @@ class CutFilter {
     this.search,
     this.minPrice,
     this.maxPrice,
+    this.edited,
   });
 
   final String? fromDate, toDate, staffId, serviceId, method, status, search;
   final int? minPrice, maxPrice;
+  final bool? edited;
 }
 
 enum CutSort {
@@ -220,6 +223,14 @@ class CutRepo {
       )
       .watch()
       .asyncMap((_) => _load(filter, sort, ascending));
+
+  /// The same list as [watch] gives first, read once. Screens use it so no
+  /// database stream is left running.
+  Future<List<CutRow>> list(
+    CutFilter filter,
+    CutSort sort, {
+    bool ascending = true,
+  }) => _load(filter, sort, ascending);
 
   /// Totals of the matching cuts, skipping cancelled ones whatever [filter]
   /// says. A Future: it reads the database.
@@ -459,6 +470,7 @@ class CutRepo {
     if (f.staffId != null) w.add(c.staffId.equals(f.staffId!));
     if (f.serviceId != null) w.add(c.serviceId.equals(f.serviceId!));
     if (f.status != null) w.add(c.status.equals(f.status!));
+    if (f.edited != null) w.add(c.edited.equals(f.edited!));
     if (f.minPrice != null) w.add(c.price.isBiggerOrEqualValue(f.minPrice!));
     if (f.maxPrice != null) w.add(c.price.isSmallerOrEqualValue(f.maxPrice!));
     if (w.isNotEmpty) q.where(w.reduce((a, b) => a & b));
