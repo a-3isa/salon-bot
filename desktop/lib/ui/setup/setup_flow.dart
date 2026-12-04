@@ -1,15 +1,18 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../backup/backup_service.dart' show recoverySavedSettingKey;
 import '../../data/settings_repo.dart';
 import '../../data/setup_state.dart';
 import '../../db/app_db.dart' show StaffData;
 import '../../strings.dart';
 import '../format.dart';
+import '../../printing/slip_sheet.dart';
 import '../money/money_widgets.dart';
+import '../money/slips.dart' show printSlip;
 import '../providers.dart';
 import '../settings/logo_picker.dart';
 import '../settings/services_section.dart';
@@ -94,6 +97,7 @@ class _SetupFlowState extends ConsumerState<SetupFlow> {
       SetupStep.services => _ServicesStep(onNext: _next, onBack: onBack),
       SetupStep.printer => _PrinterStep(onNext: _next, onBack: onBack),
       SetupStep.password => _PasswordStep(onNext: _next, onBack: onBack),
+      SetupStep.code => _CodeStep(onNext: _next, onBack: onBack),
       SetupStep.backup => _BackupStep(onNext: _next, onBack: onBack),
     };
     return Scaffold(
@@ -960,7 +964,204 @@ class _PasswordStepState extends ConsumerState<_PasswordStep> with _StepRunner {
   }
 }
 
-/// Step 8: the folder the backups go to. The last step: its button says تم.
+/// Step 8: the recovery code that opens the backups on any PC.
+///
+/// A new code is made when the step opens, saved (as a key, never as the
+/// code) on this PC, and shown large with a copy button and a print button.
+/// The only way on is the "I saved it" press, which writes
+/// [recoverySavedSettingKey]. Opening the step again after that (going back
+/// and forward) shows a note and never makes or shows another code. Closing
+/// the app before the press leaves no mark, so the next start makes a NEW
+/// code: the unsaved one is of no use to anybody. The code lives only in this
+/// widget's memory, and is not logged.
+class _CodeStep extends ConsumerStatefulWidget {
+  const _CodeStep({required this.onNext, required this.onBack});
+
+  final Future<void> Function() onNext;
+  final Future<void> Function()? onBack;
+
+  @override
+  ConsumerState<_CodeStep> createState() => _CodeStepState();
+}
+
+class _CodeStepState extends ConsumerState<_CodeStep> with _StepRunner {
+  /// The code on screen, null once saved or while there is none to show.
+  String? _code;
+
+  /// The step has decided what to show (a code, or the note).
+  bool _ready = false;
+  bool _copied = false;
+  bool _printing = false;
+  String? _printNote;
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
+
+  @override
+  void dispose() {
+    _code = null;
+    super.dispose();
+  }
+
+  Future<void> _prepare() async {
+    final db = ref.read(dbProvider);
+    final service = ref.read(backupServiceProvider);
+    try {
+      final saved = await readSetting(db, recoverySavedSettingKey);
+      final kept = saved == '1' && await service.hasRecoveryKey();
+      if (kept) {
+        if (mounted) setState(() => _ready = true);
+        return;
+      }
+      final code = service.newRecoveryCode();
+      await service.enableWithCode(code);
+      if (!mounted) return;
+      setState(() {
+        _code = code;
+        _ready = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => error = S.suCodeFailed);
+    }
+  }
+
+  /// `ABCDE-FGHJK-LMNPQ-RSTUV`.
+  String _grouped(String c) => [
+    for (var i = 0; i < c.length; i += 5)
+      c.substring(i, i + 5 > c.length ? c.length : i + 5),
+  ].join('-');
+
+  Future<void> _copy() async {
+    final c = _code;
+    if (c == null) return;
+    await Clipboard.setData(ClipboardData(text: _grouped(c)));
+    if (mounted) setState(() => _copied = true);
+  }
+
+  Future<void> _print() async {
+    final c = _code;
+    if (c == null || _printing) return;
+    _printing = true;
+    final db = ref.read(dbProvider);
+    final printer = ref.read(receiptPrinterProvider);
+    final render = ref.read(slipRendererProvider);
+    setState(() => _printNote = null);
+    var ok = false;
+    try {
+      final s = await SettingsRepo(db).load();
+      final g = _grouped(c).split('-');
+      final half = (g.length + 1) ~/ 2;
+      ok = await printSlip(
+        slip: SlipData(
+          salonName: s.name,
+          phone: s.phone,
+          title: S.bkSlipTitle,
+          lines: [
+            SlipLine('', g.take(half).join('-'), bold: true),
+            SlipLine('', g.skip(half).join('-'), bold: true),
+          ],
+          signLine: S.bkSlipNote,
+        ),
+        printer: printer,
+        printerName: s.printer,
+        render: render,
+      );
+    } catch (_) {
+      ok = false;
+    }
+    _printing = false;
+    if (!mounted) return;
+    setState(() {
+      _printNote = ok ? S.suCodePrinted : S.suCodePrintFailed;
+    });
+  }
+
+  Future<void> _saved() async {
+    final db = ref.read(dbProvider);
+    final then = widget.onNext;
+    final showing = _code != null;
+    await advance(() async {
+      if (showing) await writeSetting(db, recoverySavedSettingKey, '1');
+      return null;
+    }, then);
+    // The code goes from memory with the press.
+    if (mounted && error == null && showing) setState(() => _code = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.sign;
+    final c = _code;
+    return frame(
+      context,
+      title: S.suCodeTitle,
+      hint: c != null ? S.suCodeHint : (_ready ? S.suCodeShown : null),
+      onBack: widget.onBack,
+      nextLabel: c != null ? S.suCodeSaved : null,
+      onNext: _ready ? _saved : null,
+      children: [
+        if (c != null) ...[
+          Container(
+            key: const ValueKey('su-code-box'),
+            color: t.head,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SelectableText(
+                _grouped(c),
+                key: const ValueKey('su-code'),
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 44,
+                  letterSpacing: 2,
+                  color: t.ht,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SignButton(
+                key: const ValueKey('su-code-copy'),
+                label: _copied ? S.copied : S.copy,
+                icon: Icons.copy,
+                kind: SignKind.outline,
+                onPressed: busy ? null : _copy,
+              ),
+              SignButton(
+                key: const ValueKey('su-code-print'),
+                label: S.suCodePrint,
+                icon: Icons.print,
+                kind: SignKind.outline,
+                onPressed: busy ? null : _print,
+              ),
+            ],
+          ),
+          if (_printNote != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                _printNote!,
+                key: const ValueKey('su-code-print-note'),
+                style: boldStyle(t.ink, 17),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Step 9: the folder the backups go to. The last step: its button says تم.
 class _BackupStep extends ConsumerStatefulWidget {
   const _BackupStep({required this.onNext, required this.onBack});
 

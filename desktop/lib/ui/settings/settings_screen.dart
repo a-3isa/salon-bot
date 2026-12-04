@@ -19,6 +19,7 @@ import '../widgets/sign_button.dart';
 import '../widgets/sign_select.dart';
 import '../widgets/theme_button.dart';
 import '../widgets/toast.dart';
+import 'backup_panel.dart';
 import 'logo_picker.dart';
 import 'password_section.dart';
 import 'services_section.dart';
@@ -161,12 +162,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ];
   }
 
-  ({int open, int close, int length})? _typedHours() => typedHours(
-    _open.text,
-    _close.text,
-    _length.text,
-    dayStart: _dayStart,
-  );
+  ({int open, int close, int length})? _typedHours() =>
+      typedHours(_open.text, _close.text, _length.text, dayStart: _dayStart);
 
   int get _windowCount => windowCountOf(_typedHours());
 
@@ -349,6 +346,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     builder: (context, box) {
                       final services = ServicesSection(online: _online);
                       const password = PasswordSection();
+                      const backup = BackupPanel();
                       if (box.maxWidth >= 1200) {
                         return Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -366,7 +364,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             const SizedBox(width: 16),
                             Expanded(child: services),
                             const SizedBox(width: 16),
-                            const Expanded(child: password),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  password,
+                                  const SizedBox(height: 16),
+                                  backup,
+                                ],
+                              ),
+                            ),
                           ],
                         );
                       }
@@ -382,6 +389,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 _hours(t),
                                 const SizedBox(height: 16),
                                 password,
+                                const SizedBox(height: 16),
+                                backup,
                               ],
                             ),
                           ),

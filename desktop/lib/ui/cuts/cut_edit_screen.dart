@@ -54,10 +54,19 @@ const _fieldWords = [
 /// open). A cancelled cut opens view only. [onClose] is called when the
 /// person leaves or after a change is saved.
 class CutEditScreen extends ConsumerStatefulWidget {
-  const CutEditScreen({super.key, required this.cut, required this.onClose});
+  const CutEditScreen({
+    super.key,
+    required this.cut,
+    required this.onClose,
+    this.onBusy,
+  });
 
   final CutRow cut;
   final VoidCallback onClose;
+
+  /// Told when a save starts and ends (and when this screen goes away), so
+  /// the shell does not switch tabs in the middle of a save.
+  final ValueChanged<bool>? onBusy;
 
   @override
   ConsumerState<CutEditScreen> createState() => _CutEditScreenState();
@@ -81,7 +90,12 @@ class _CutEditScreenState extends ConsumerState<CutEditScreen> {
 
   /// Set before the first await of a save or a cancel and cleared only when
   /// it did not go through.
-  bool _busy = false;
+  bool _busyValue = false;
+  bool get _busy => _busyValue;
+  set _busy(bool v) {
+    _busyValue = v;
+    widget.onBusy?.call(v);
+  }
   String? _error;
 
   bool get _cancelled => widget.cut.status == 'cancelled';
@@ -104,6 +118,7 @@ class _CutEditScreenState extends ConsumerState<CutEditScreen> {
 
   @override
   void dispose() {
+    widget.onBusy?.call(false);
     _customer.dispose();
     _price.dispose();
     _date.dispose();

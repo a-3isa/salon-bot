@@ -5,6 +5,7 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'backup/backup_service.dart' show dbKeyName;
 import 'data/settings_repo.dart';
 import 'db/app_db.dart';
 import 'db/key_store.dart';
@@ -171,7 +172,8 @@ Directory _appFolder() {
 /// The edition the app reports is the license's: it is written over the saved
 /// setting at every start.
 Future<Widget> _openApp(Directory folder, License license, String pc) async {
-  final key = await DpapiKeyStore(folder).readOrCreate('db');
+  final keys = DpapiKeyStore(folder);
+  final key = await keys.readOrCreate(dbKeyName);
   final db = await AppDb.open(
     File('${folder.path}${Platform.pathSeparator}salon.db'),
     key,
@@ -183,6 +185,7 @@ Future<Widget> _openApp(Directory folder, License license, String pc) async {
       dbProvider.overrideWithValue(db),
       licenseProvider.overrideWithValue(license),
       machineIdProvider.overrideWithValue(pc),
+      keyStoreProvider.overrideWithValue(keys),
     ],
     child: const SalonApp(),
   );

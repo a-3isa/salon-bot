@@ -46,3 +46,8 @@ app.*.map.json
 
 # The owner's private signing key (tool/make_keys.dart) must never be committed.
 *.key
+
+# The root .gitignore hides backup/ (customer data dumps). The app's own backup
+# source and its tests are code, not data.
+!/lib/backup/
+!/test/backup/

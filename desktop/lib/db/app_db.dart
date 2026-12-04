@@ -84,8 +84,12 @@ const String _cipherName = 'chacha20';
   ],
 )
 class AppDb extends _$AppDb {
-  AppDb._(this.tenantId, QueryExecutor executor, this._encrypted)
+  AppDb._(this.tenantId, QueryExecutor executor, this._encrypted, [this.file])
     : super(executor);
+
+  /// The database file; null for a memory database. The backup service
+  /// reads it with its own connection.
+  final File? file;
 
   /// For tests only: not encrypted, lives in memory.
   factory AppDb.memory({String tenantId = 'test'}) {
@@ -126,6 +130,7 @@ class AppDb extends _$AppDb {
           },
         ),
         true,
+        file,
       );
       // Forces the migration, so every failure shows up here.
       await db.customSelect('SELECT 1').get();

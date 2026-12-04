@@ -10,6 +10,7 @@ enum SetupStep {
   services,
   printer,
   password,
+  code,
   backup,
 }
 

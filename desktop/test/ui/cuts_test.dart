@@ -1005,6 +1005,39 @@ void main() {
     await _flushToast(tester);
   });
 
+  testWidgets('a tab click while an edit is being saved is ignored, and the '
+      'tabs work again when it ends', (tester) async {
+    late _CountingCutRepo counting;
+    final (h, s) = await _start(
+      tester,
+      overrides: _counting((r) => counting = r),
+    );
+    final paid = await s.run(tester, s.pay);
+    final id = await s.run(tester, () => s.cutOf(paid));
+    await _openCuts(tester);
+    await _tap(tester, _key('cut-edit-$id'));
+    await _startSlowSave(tester, counting);
+
+    await tester.tap(find.text(S.tabTeam));
+    await settleApp(tester);
+    await tester.tap(find.text(S.tabBookings));
+    await settleApp(tester);
+    expect(_key('cut-edit-screen'), findsOneWidget);
+    expect(_key('body-team'), findsNothing);
+    expect(_key('body-bookings'), findsNothing);
+
+    counting.gate!.complete();
+    await settleApp(tester);
+    expect(_key('cut-edit-screen'), findsNothing);
+    final cut = await s.run(tester, () => h.db.select(h.db.cuts).getSingle());
+    expect(cut.price, 19000);
+    await _flushToast(tester);
+
+    await tester.tap(find.text(S.tabTeam));
+    await settleApp(tester);
+    expect(_key('body-team'), findsOneWidget);
+  });
+
   testWidgets('unticking "the customer paid the difference" reaches the repo '
       'as not settled; a plain save makes no new receipt', (tester) async {
     late _CountingCutRepo counting;

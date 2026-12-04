@@ -666,6 +666,68 @@ abstract final class S {
   static const suNeedFolder = 'اختار فولدر للنسخ الاحتياطي.';
   static const suBadFolder = 'الفولدر ده مش موجود.';
 
+  // Backup and restore
+  static const bkTitle = 'النسخ الاحتياطي';
+  static const bkHint =
+      'البرنامج بيعمل نسخة كل يوم لوحده، وقبل أي تحديث. النسخة مقفولة بكود الاسترجاع.';
+  static const bkNone = 'لسه مفيش نسخة احتياطية';
+  static String bkLast(String when) => 'آخر نسخة احتياطية: $when';
+  static const bkNow = 'اعمل نسخة دلوقتي';
+  static const bkMade = 'النسخة اتعملت';
+  static const bkRestore = 'استرجع من نسخة';
+  static const bkNoFolder = 'اختار فولدر النسخ الاحتياطي الأول.';
+  static const bkFolderMissing =
+      'فولدر النسخ مش موجود. شوف الفلاشة أو اختار فولدر تاني.';
+  static const bkFolderFull =
+      'مفيش مكان في فولدر النسخ. فضّي مكان أو اختار فولدر تاني.';
+  static const bkFolderLocked =
+      'مقدرتش أكتب في فولدر النسخ. اختار فولدر تاني.';
+  static const bkNoKey =
+      'مفيش كود استرجاع متسجل على الجهاز ده. اعمل كود جديد من الإعدادات.';
+  static const bkBusy = 'فيه نسخة شغالة دلوقتي. استنى شوية.';
+  static const bkFailed = 'مقدرتش أعمل النسخة. جرب تاني.';
+  static const actionRestore = 'تسترجع نسخة احتياطية';
+  static const bkRestoreTitle = 'استرجاع نسخة';
+  static String bkRestoreFile(String name) => 'الملف: $name';
+  static const bkRestoreWarn =
+      'كل بيانات الجهاز ده هتتبدل ببيانات النسخة. هنحفظ نسخة من البيانات '
+      'الحالية الأول. بعد الاسترجاع لازم تقفل البرنامج وتفتحه تاني.';
+  static const bkCode = 'كود الاسترجاع';
+  static const bkNeedCode = 'اكتب كود الاسترجاع.';
+  static const bkRestoreGo = 'استرجع';
+  static const bkWrongCode = 'الكود غلط. اتأكد منه وجرب تاني.';
+  static const bkDamaged = 'الملف ده تالف أو ناقص. جرب نسخة تانية.';
+  static const bkNewer =
+      'النسخة دي اتعملت ببرنامج أحدث. حدّث البرنامج الأول.';
+  static const bkWrongSalon = 'النسخة دي بتاعة صالون تاني.';
+  static const bkNotFile = 'الملف ده مش موجود.';
+  static const bkCantSaveCurrent =
+      'مقدرتش أحفظ نسخة من البيانات الحالية، فمغيّرتش حاجة.';
+  static const bkRestoreFailed = 'الاسترجاع ماتمّش. بياناتك زي ما هي.';
+  static const bkRestartTitle = 'تم الاسترجاع';
+  static const bkRestartText =
+      'اقفل البرنامج وافتحه تاني عشان تشتغل على البيانات المسترجعة.';
+  static const bkRestartFailedTitle = 'الاسترجاع وقف';
+  static const bkRestartFailedText =
+      'حصلت مشكلة أثناء الاسترجاع. بياناتك القديمة رجعت زي ما كانت. '
+      'اقفل البرنامج وافتحه تاني.';
+  static const bkExit = 'اقفل البرنامج';
+  static const suCodeTitle = 'كود الاسترجاع';
+  static const suCodeHint =
+      'الكود ده بيفتح النسخ الاحتياطية لو الجهاز اتغير أو ضاع. بيظهر مرة '
+      'واحدة بس ومش متسجل في أي مكان. اطبعه أو اكتبه واحتفظ بيه في مكان آمن.';
+  static const suCodeSaved = 'حفظت الكود';
+  static const suCodePrint = 'اطبع الكود';
+  static const suCodePrinted = 'الكود اتطبع';
+  static const suCodePrintFailed =
+      'الطباعة ماتمّتش. انسخ الكود أو اكتبه بإيدك.';
+  static const suCodeShown =
+      'الكود اتعرض قبل كده ومش بيظهر تاني. لو ضاع، مش هتقدر تفتح النسخ '
+      'الاحتياطية على جهاز تاني.';
+  static const suCodeFailed = 'مقدرتش أجهز الكود. جرب تاني.';
+  static const bkSlipTitle = 'كود الاسترجاع';
+  static const bkSlipNote = 'احتفظ بالورقة دي في مكان آمن';
+
   // Forgotten password
   static const rsForgot = 'نسيت كلمة السر';
   static const rsTitle = 'كلمة سر جديدة';

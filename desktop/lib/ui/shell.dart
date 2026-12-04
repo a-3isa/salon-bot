@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../backup/backup_service.dart' show BackupService;
 import '../db/app_db.dart' hide PayRule;
 import '../security/admin_lock.dart';
 import '../strings.dart';
@@ -64,12 +65,22 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// booking being paid (null for a walk-in sale).
   bool _paying = false;
   Booking? _payBooking;
+
+  /// True while a payment or a cut edit is being saved. Tab clicks are
+  /// ignored then, and the idle lock waits: leaving the screen in the middle
+  /// of a save would lose the receipt window. The screens set it (before
+  /// their first await) and clear it when the save ends or they go away.
+  bool _saving = false;
   late DateTime _lastUse;
   Timer? _idleTimer;
+  late final BackupService _backup = ref.read(backupServiceProvider);
 
   @override
   void initState() {
     super.initState();
+    // The daily backup runs on its own and never blocks the screens: it
+    // reports problems to the settings page, not here.
+    _backup.startDaily();
     _lastUse = ref.read(clockProvider).nowUtc();
     // Any click or key anywhere (dialogs included) counts as use.
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
@@ -82,6 +93,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   void dispose() {
+    unawaited(_backup.stop());
     _idleTimer?.cancel();
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     HardwareKeyboard.instance.removeHandler(_onKey);
@@ -111,20 +123,36 @@ class _AppShellState extends ConsumerState<AppShell> {
         const Duration(minutes: AdminLock.idleMinutes)) {
       return;
     }
+    // A save in progress finishes first (a few milliseconds): the next check
+    // locks. Leaving now would lose the receipt window of a payment.
+    if (_saving) return;
     _lastUse = now;
     final lock = ref.read(adminLockProvider);
     for (final s in _allScopes) {
       lock.close(s);
     }
     if (_tab == _Tab.cuts) ref.invalidate(cutsViewProvider);
-    if (_tab != _Tab.bookings) setState(() => _tab = _Tab.bookings);
+    // The payment screen goes too, or it would show again over the lock.
+    if (_tab != _Tab.bookings || _paying) {
+      setState(() {
+        _tab = _Tab.bookings;
+        _paying = false;
+        _payBooking = null;
+        _saving = false;
+      });
+    }
   }
 
   void _closePay() {
     if (_paying) setState(() => _paying = false);
   }
 
+  /// The save flag the payment and cut edit screens report.
+  void _setSaving(bool saving) => _saving = saving;
+
   Future<void> _select(_Tab next) async {
+    // A payment or an edit is being saved: stay where we are.
+    if (_saving) return;
     if (next == _tab) {
       // The open tab button also leaves the payment screen.
       _closePay();
@@ -140,6 +168,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       final ok = await askAdmin(context, action: action, scope: scope);
       if (!ok || !mounted) return;
     }
+    if (_saving) return;
     // Leaving a locked screen closes it: coming back asks again.
     final left = _scopeOf(_tab);
     if (left != null) ref.read(adminLockProvider).close(left);
@@ -157,6 +186,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         key: ValueKey('payscreen-${_payBooking?.id ?? 'new'}'),
         booking: _payBooking,
         onClose: _closePay,
+        onBusy: _setSaving,
       );
     }
     if (_tab == _Tab.bookings) {
@@ -174,6 +204,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       return KeyedSubtree(
         key: const ValueKey('body-cuts'),
         child: CutsScreen(
+          onBusy: _setSaving,
           onNewSale: () => setState(() {
             _payBooking = null;
             _paying = true;
@@ -213,10 +244,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             onSelect: _select,
           ),
           Expanded(
-            child: ColoredBox(
-              color: t.pa,
-              child: _body(),
-            ),
+            child: ColoredBox(color: t.pa, child: _body()),
           ),
         ],
       ),

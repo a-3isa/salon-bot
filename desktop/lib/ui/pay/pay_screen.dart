@@ -75,11 +75,15 @@ String _refusal(PayProblem p) => switch (p) {
 /// One request id is made when the screen opens and goes with every payment
 /// call, so a double press or a retry can never make a second sale.
 /// [onClose] is called when the person leaves (default: pop the route).
+/// [onBusy] tells the shell when a payment is being saved (true before the
+/// first await of the save, false when it ends or this screen goes away), so
+/// the shell does not switch tabs or lock in the middle of it.
 class PayScreen extends ConsumerStatefulWidget {
-  const PayScreen({super.key, this.booking, this.onClose});
+  const PayScreen({super.key, this.booking, this.onClose, this.onBusy});
 
   final Booking? booking;
   final VoidCallback? onClose;
+  final ValueChanged<bool>? onBusy;
 
   @override
   ConsumerState<PayScreen> createState() => _PayScreenState();
@@ -114,6 +118,8 @@ class _PayScreenState extends ConsumerState<PayScreen> {
 
   @override
   void dispose() {
+    // Going away never leaves the shell thinking a save is running.
+    widget.onBusy?.call(false);
     _customer.dispose();
     _given.dispose();
     super.dispose();
@@ -289,6 +295,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
       _busy = true;
       _error = null;
     });
+    widget.onBusy?.call(true);
     final items = [
       for (final l in _lines)
         CartItem(
@@ -319,6 +326,9 @@ class _PayScreenState extends ConsumerState<PayScreen> {
       _failed(S.payFailed);
       return;
     }
+    // The save is over: the receipt window below is a dialog, which blocks
+    // the tabs by itself.
+    widget.onBusy?.call(false);
     // The sale is saved: from here this screen can never pay again.
     if (!mounted) return;
     if (print) {
@@ -336,6 +346,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
 
   /// The payment did not happen. The cart stays as it was.
   void _failed(String message) {
+    widget.onBusy?.call(false);
     if (!mounted) return;
     setState(() {
       _busy = false;

@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salon_desk/backup/backup_service.dart'
+    show recoverySavedSettingKey;
 import 'package:salon_desk/core/clock.dart';
 import 'package:salon_desk/core/payout.dart';
 import 'package:salon_desk/data/catalog_repo.dart';
@@ -14,7 +16,10 @@ import 'package:salon_desk/data/settings_repo.dart';
 import 'package:salon_desk/data/setup_state.dart';
 import 'package:salon_desk/data/staff_repo.dart';
 import 'package:salon_desk/db/app_db.dart' hide PayRule;
+import 'package:salon_desk/printing/receipt_printer.dart' show PrintResult;
+import 'package:salon_desk/printing/slip_sheet.dart';
 import 'package:salon_desk/security/admin_lock.dart';
+import 'package:salon_desk/db/key_store.dart';
 import 'package:salon_desk/security/license.dart';
 import 'package:salon_desk/security/signing.dart';
 import 'package:salon_desk/strings.dart';
@@ -69,11 +74,15 @@ FakeClock _clock() => FakeClock(DateTime.utc(2026, 12, 4, 10));
 
 /// What [_start] built.
 class _Env {
-  _Env(this.db, this.clock, this.printer);
+  _Env(this.db, this.clock, this.printer, this.backup);
 
   final AppDb db;
   final FakeClock clock;
   final FakeReceiptPrinter printer;
+  final FakeBackupService backup;
+
+  /// What the slip renderer was asked to draw (the printed recovery code).
+  final slips = <SlipData>[];
   late AdminLock lock;
 }
 
@@ -87,6 +96,7 @@ Future<_Env> _start(
   Uint8List? Function()? logo,
   String Function()? folder,
   License? license,
+  FakeBackupService? backup,
   List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
@@ -95,7 +105,12 @@ Future<_Env> _start(
   final fakeClock = clock ?? _clock();
   final database = db ?? AppDb.memory();
   if (db == null) addTearDown(() => tester.runAsync(database.close));
-  final env = _Env(database, fakeClock, FakeReceiptPrinter());
+  final env = _Env(
+    database,
+    fakeClock,
+    FakeReceiptPrinter(),
+    backup ?? FakeBackupService(),
+  );
   env.lock = AdminLock(database, fakeClock);
   await tester.pumpWidget(
     ProviderScope(
@@ -104,6 +119,14 @@ Future<_Env> _start(
         clockProvider.overrideWithValue(fakeClock),
         adminLockProvider.overrideWithValue(env.lock),
         receiptPrinterProvider.overrideWithValue(env.printer),
+        slipRendererProvider.overrideWithValue((d) async {
+          env.slips.add(d);
+          return Uint8List.fromList([1, 2, 3]);
+        }),
+        // Nothing here may reach a real key store, backup or exit.
+        keyStoreProvider.overrideWithValue(MemoryKeyStore()),
+        backupServiceProvider.overrideWithValue(env.backup),
+        appExitProvider.overrideWithValue(() => env.backup.exits++),
         logoPickerProvider.overrideWithValue(() async => logo?.call() ?? _png),
         folderPickerProvider.overrideWithValue(() async => folder?.call()),
         licenseProvider.overrideWithValue(license),
@@ -695,13 +718,28 @@ void main() {
         );
         await _type(tester, 'su-pw-confirm', 'abcd');
         await _tap(tester, _key('setup-next'));
-        expect(_key('setup-step-backup'), findsOneWidget);
+        expect(_key('setup-step-code'), findsOneWidget);
         expect(
           await tester.runAsync(() => e.lock.unlock('abcd', action: 'check')),
           isA<Unlocked>(),
         );
 
-        // 8. Backup folder: an empty or missing one is refused.
+        // 8. The recovery code: made, shown, and kept only by "I saved it".
+        expect(e.backup.enabled, 1);
+        expect(_key('su-code'), findsOneWidget);
+        expect(find.text(S.suCodeSaved), findsOneWidget);
+        expect(await _marker(tester, e.db), 'code');
+        await _tap(tester, _key('setup-next'));
+        expect(_key('setup-step-backup'), findsOneWidget);
+        expect(await _marker(tester, e.db), 'backup');
+        expect(
+          await tester.runAsync(
+            () => readSetting(e.db, recoverySavedSettingKey),
+          ),
+          '1',
+        );
+
+        // 9. Backup folder: an empty or missing one is refused.
         await _tap(tester, _key('setup-next'));
         expect(find.text(S.suNeedFolder), findsOneWidget);
         await _type(
@@ -792,6 +830,161 @@ void main() {
         expect(_key('setup-step-name'), findsOneWidget);
       },
     );
+
+    group('the recovery code step', () {
+      String? copied;
+
+      /// Starts the app on the code step of a fresh database.
+      Future<_Env> atCodeStep(
+        WidgetTester tester, {
+        AppDb? db,
+        FakeBackupService? backup,
+      }) async {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String?;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        copied = null;
+        final database = db ?? AppDb.memory();
+        if (db == null) addTearDown(() => tester.runAsync(database.close));
+        await tester.runAsync(() => writeSetupStep(database, SetupStep.code));
+        return _start(tester, db: database, backup: backup);
+      }
+
+      String shown(WidgetTester tester) =>
+          tester.widget<SelectableText>(_key('su-code')).data!;
+
+      testWidgets('shows a new code large, with copy and print, and only '
+          '"I saved it" goes on', (tester) async {
+        final e = await atCodeStep(tester);
+        expect(_key('setup-step-code'), findsOneWidget);
+        expect(find.text(S.suCodeHint), findsOneWidget);
+        expect(e.backup.enabled, 1);
+        // The code on screen is the one the key was made from.
+        final code = e.backup.enabledWith!;
+        expect(shown(tester).replaceAll('-', ''), code);
+        expect(code.length, 20);
+        // Large.
+        expect(
+          tester.widget<SelectableText>(_key('su-code')).style!.fontSize,
+          greaterThanOrEqualTo(40),
+        );
+        // Nothing is marked yet: closing now would make a new code.
+        expect(
+          await tester.runAsync(
+            () => readSetting(e.db, recoverySavedSettingKey),
+          ),
+          isNull,
+        );
+        expect(find.text(S.suCodeSaved), findsOneWidget);
+
+        // Copy.
+        await _tap(tester, _key('su-code-copy'));
+        expect(copied, shown(tester));
+        expect(find.text(S.copied), findsOneWidget);
+
+        // Print: a slip with the code on the receipt printer.
+        await _tap(tester, _key('su-code-print'));
+        expect(e.printer.calls, 1);
+        expect(e.slips, hasLength(1));
+        expect(e.slips.single.title, S.bkSlipTitle);
+        expect(
+          e.slips.single.lines.map((l) => l.value).join('-'),
+          shown(tester),
+        );
+        expect(find.text(S.suCodePrinted), findsOneWidget);
+
+        // A printer that fails says so, and the code stays on screen.
+        e.printer.result = PrintResult.failed;
+        await _tap(tester, _key('su-code-print'));
+        expect(find.text(S.suCodePrintFailed), findsOneWidget);
+        expect(_key('su-code'), findsOneWidget);
+        expect(_key('setup-step-code'), findsOneWidget);
+
+        // The press that says it was saved is the way on.
+        await _tap(tester, _key('setup-next'));
+        expect(_key('setup-step-backup'), findsOneWidget);
+        expect(await _marker(tester, e.db), 'backup');
+        expect(
+          await tester.runAsync(
+            () => readSetting(e.db, recoverySavedSettingKey),
+          ),
+          '1',
+        );
+        expect(e.backup.enabled, 1);
+      });
+
+      testWidgets('the code is not kept in any setting', (tester) async {
+        final e = await atCodeStep(tester);
+        final code = e.backup.enabledWith!;
+        await _tap(tester, _key('setup-next'));
+        final rows = await tester.runAsync(
+          () => e.db.select(e.db.settings).get(),
+        );
+        for (final r in rows!) {
+          expect(r.key.contains(code), isFalse);
+          expect(r.value.contains(code), isFalse);
+          expect(r.value.replaceAll('-', '').contains(code), isFalse);
+        }
+      });
+
+      testWidgets('going back and forward after "I saved it" shows only a '
+          'note, no new code', (tester) async {
+        final e = await atCodeStep(tester);
+        await _tap(tester, _key('setup-next'));
+        expect(_key('setup-step-backup'), findsOneWidget);
+        await _tap(tester, _key('setup-back'));
+        expect(_key('setup-step-code'), findsOneWidget);
+        expect(_key('su-code'), findsNothing);
+        expect(_key('su-code-copy'), findsNothing);
+        expect(_key('su-code-print'), findsNothing);
+        expect(find.text(S.suCodeShown), findsOneWidget);
+        expect(e.backup.enabled, 1);
+        expect(e.backup.made, 1);
+        // The way on needs no new press of "I saved it".
+        expect(find.text(S.suCodeSaved), findsNothing);
+        await _tap(tester, _key('setup-next'));
+        expect(_key('setup-step-backup'), findsOneWidget);
+        expect(e.backup.enabled, 1);
+        expect(e.printer.calls, 0);
+      });
+
+      testWidgets('closing the app on the step before "I saved it" makes a '
+          'NEW code on the next start', (tester) async {
+        final backup = FakeBackupService();
+        final e = await atCodeStep(tester, backup: backup);
+        final first = shown(tester);
+        expect(backup.enabled, 1);
+        await _close(tester);
+        await _start(tester, db: e.db, backup: backup);
+        expect(_key('setup-step-code'), findsOneWidget);
+        expect(backup.enabled, 2);
+        expect(shown(tester), isNot(first));
+        expect(shown(tester).replaceAll('-', ''), backup.enabledWith);
+      });
+
+      testWidgets('a code that cannot be prepared says so and does not go on', (
+        tester,
+      ) async {
+        final backup = FakeBackupService()..enableError = StateError('x');
+        final e = await atCodeStep(tester, backup: backup);
+        expect(find.text(S.suCodeFailed), findsOneWidget);
+        expect(_key('su-code'), findsNothing);
+        expect(tester.widget<SignButton>(_key('setup-next')).onPressed, isNull);
+        expect(await _marker(tester, e.db), 'code');
+      });
+    });
 
     testWidgets(
       'a database marked done but without an admin password never opens the shell',

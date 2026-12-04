@@ -67,9 +67,12 @@ bool _badDay(String text) {
 /// height, so only the rows in view are built, however many cuts there are.
 /// [onNewSale] opens the payment screen for a walk-in.
 class CutsScreen extends ConsumerStatefulWidget {
-  const CutsScreen({super.key, required this.onNewSale});
+  const CutsScreen({super.key, required this.onNewSale, this.onBusy});
 
   final VoidCallback onNewSale;
+
+  /// Passed to the edit screen: true while a save runs.
+  final ValueChanged<bool>? onBusy;
 
   @override
   ConsumerState<CutsScreen> createState() => _CutsScreenState();
@@ -251,6 +254,7 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
         key: ValueKey('cut-edit-screen-of-${edit.id}'),
         cut: edit,
         onClose: _closeEdit,
+        onBusy: widget.onBusy,
       );
     }
     final t = context.sign;

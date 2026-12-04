@@ -1,8 +1,11 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' show SimplePublicKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../backup/backup_service.dart';
 import '../core/clock.dart';
 import '../data/booking_repo.dart';
 import '../data/catalog_repo.dart';
@@ -13,6 +16,7 @@ import '../data/settings_repo.dart';
 import '../data/setup_state.dart';
 import '../data/staff_repo.dart';
 import '../db/app_db.dart';
+import '../db/key_store.dart';
 import '../printing/receipt_data.dart';
 import '../printing/receipt_printer.dart';
 import '../printing/record_sheet.dart';
@@ -22,6 +26,7 @@ import '../security/admin_lock.dart';
 import '../security/license.dart';
 import '../security/reset_code.dart';
 import '../security/signing.dart';
+import 'settings/backup_file_picker.dart';
 import 'settings/logo_picker.dart';
 import 'setup/folder_picker.dart';
 
@@ -175,3 +180,34 @@ final folderPickerProvider = Provider<Future<String?> Function()>(
 final setupStateProvider = FutureProvider<SetupState>(
   (ref) => readSetupState(ref.watch(dbProvider)),
 );
+
+/// This PC's key store (the database key, the backup key). main.dart gives
+/// the Windows one; tests give a memory one.
+final keyStoreProvider = Provider<KeyStore>(
+  (ref) => throw StateError('keyStoreProvider must be overridden'),
+);
+
+/// The Argon2id cost of the recovery code. Tests use a cheap one.
+final backupKdfProvider = Provider<BackupKdf>((ref) => BackupKdf.production);
+
+/// The one backup service of the app: the daily backup, the recovery code and
+/// the restore.
+final backupServiceProvider = Provider<BackupService>((ref) {
+  final service = BackupService(
+    db: ref.watch(dbProvider),
+    keys: ref.watch(keyStoreProvider),
+    clock: ref.watch(clockProvider),
+    kdf: ref.watch(backupKdfProvider),
+  );
+  ref.onDispose(() => unawaited(service.stop()));
+  return service;
+});
+
+/// Lets the person pick a backup file: its path, or null when cancelled.
+/// Tests override it so no file window opens.
+final backupFilePickerProvider = Provider<Future<String?> Function()>(
+  (ref) => pickBackupFile,
+);
+
+/// Closes the app (after a restore). Tests override it.
+final appExitProvider = Provider<void Function()>((ref) => () => exit(0));

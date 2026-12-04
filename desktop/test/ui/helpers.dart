@@ -1,13 +1,17 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salon_desk/backup/backup_service.dart';
 import 'package:salon_desk/core/clock.dart';
 import 'package:salon_desk/data/settings_repo.dart';
 import 'package:salon_desk/data/setup_state.dart';
 import 'package:salon_desk/db/app_db.dart';
+import 'package:salon_desk/db/key_store.dart';
 import 'package:salon_desk/printing/receipt_data.dart';
 import 'package:salon_desk/printing/receipt_printer.dart';
 import 'package:salon_desk/printing/record_sheet.dart';
@@ -36,6 +40,91 @@ class FakeReceiptPrinter implements ReceiptPrinter {
   }
 }
 
+/// A backup service that does nothing real: it counts the calls and answers
+/// what the test set. [pumpApp] puts one in every app it builds, so no test
+/// reaches a real backup folder, key or restore.
+class FakeBackupService implements BackupService {
+  FakeBackupService({this.last});
+
+  DateTime? last;
+
+  @override
+  DateTime? get lastGood => last;
+
+  /// Answers of [backupNow], one per call (the last one repeats).
+  List<BackupResult> answers = [];
+  int backups = 0;
+  int dailyStarts = 0;
+  int stops = 0;
+  int enabled = 0;
+  String? enabledWith;
+  bool hasKey = false;
+
+  /// When set, [enableWithCode] throws it.
+  Object? enableError;
+  int restores = 0;
+  int exits = 0;
+  File? restoredFile;
+  String? restoredCode;
+  RestoreResult restoreAnswer = RestoreResult.ok;
+
+  /// While set, a backup or a restore waits for it.
+  Completer<void>? gate;
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<BackupResult> backupNow() async {
+    backups++;
+    await gate?.future;
+    final i = backups - 1 < answers.length ? backups - 1 : answers.length - 1;
+    final r = answers.isEmpty ? BackupResult(BackupOutcome.ok) : answers[i];
+    if (r.ok) last = r.at ?? DateTime.now().toUtc();
+    return r;
+  }
+
+  @override
+  Future<RestoreResult> restore(File f, String code) async {
+    restores++;
+    restoredFile = f;
+    restoredCode = code;
+    await gate?.future;
+    return restoreAnswer;
+  }
+
+  @override
+  void startDaily({Duration every = const Duration(minutes: 30)}) {
+    dailyStarts++;
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+  }
+
+  /// Codes made so far; each call gives a different one.
+  int made = 0;
+
+  @override
+  String newRecoveryCode() => 'ABCDEFGHJKLMNPQRST2${(made++ % 8) + 2}';
+
+  @override
+  Future<void> enableWithCode(String code) async {
+    if (enableError != null) throw enableError!;
+    enabled++;
+    enabledWith = code;
+    hasKey = true;
+  }
+
+  @override
+  Future<bool> hasRecoveryKey() async => hasKey;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} of the fake');
+}
+
 /// What [pumpApp] built, so a test can reach the database, clock and lock.
 /// [printer] is the fake printer, [receipts], [records] and [slips] are what
 /// the fake renderers were asked to draw.
@@ -48,7 +137,9 @@ class AppHarness {
     List<ReceiptData>? receipts,
     List<RecordData>? records,
     List<SlipData>? slips,
+    FakeBackupService? backup,
   }) : printer = printer ?? FakeReceiptPrinter(),
+       backup = backup ?? FakeBackupService(),
        receipts = receipts ?? [],
        records = records ?? [],
        slips = slips ?? [];
@@ -60,6 +151,7 @@ class AppHarness {
   final List<ReceiptData> receipts;
   final List<RecordData> records;
   final List<SlipData> slips;
+  final FakeBackupService backup;
 }
 
 /// Runs the whole app on a memory database with sample data: a salon name,
@@ -84,6 +176,7 @@ Future<AppHarness> pumpApp(
   final receipts = <ReceiptData>[];
   final records = <RecordData>[];
   final slips = <SlipData>[];
+  final backup = FakeBackupService();
 
   // Real isolates and database work need real time, not the test clock.
   await tester.runAsync(() async {
@@ -120,6 +213,10 @@ Future<AppHarness> pumpApp(
           slips.add(d);
           return Uint8List.fromList([1, 2, 3]);
         }),
+        // Nothing in a test may reach a real backup, key or exit.
+        keyStoreProvider.overrideWithValue(MemoryKeyStore()),
+        backupServiceProvider.overrideWithValue(backup),
+        appExitProvider.overrideWithValue(() => backup.exits++),
         ...overrides,
       ],
       child: const SalonApp(),
@@ -134,6 +231,7 @@ Future<AppHarness> pumpApp(
     receipts: receipts,
     records: records,
     slips: slips,
+    backup: backup,
   );
 }
 
