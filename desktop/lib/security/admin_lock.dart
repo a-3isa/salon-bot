@@ -53,6 +53,16 @@ const _prefix = 'argon2id:m=$_memoryKiB,t=$_iterations,p=$_parallelism';
 /// (`adminFails`, `adminLockUntil`), with the last time seen
 /// (`adminLastSeen`) so moving the PC clock back cannot shorten the lockout.
 /// Open scopes live in memory only.
+///
+/// Notes:
+/// - Exactly one AdminLock per app: the try counter is serialized inside the
+///   instance only.
+/// - `adminHash` and the other `admin*` settings must never be synced
+///   (the spec keeps the password out of Supabase).
+/// - [setPassword] has no guard: the UI must check the old password or the
+///   reset code first.
+/// - Moving the PC clock forward ends a lockout at once (accepted by spec).
+///   Moving it back restarts the wait at a full 10 minutes.
 class AdminLock {
   AdminLock(this._db, this._clock);
 
@@ -96,7 +106,9 @@ class AdminLock {
   bool isOpen(String scope) {
     final t = _touched[scope];
     if (t == null) return false;
-    return _clock.nowUtc().difference(t) < const Duration(minutes: idleMinutes);
+    final d = _clock.nowUtc().difference(t);
+    // A clock set back counts as closed.
+    return !d.isNegative && d < const Duration(minutes: idleMinutes);
   }
 
   void touch(String scope) {
@@ -110,16 +122,18 @@ class AdminLock {
     String action,
     String? scope,
   ) async {
-    final seen = await _readInt('adminLastSeen');
-    final real = _clock.nowUtc().millisecondsSinceEpoch;
-    // The clock moved back: keep the later time.
-    final now = max(real, seen);
-    if (now != seen) await writeSetting(_db, 'adminLastSeen', '$now');
+    final now = _clock.nowUtc().millisecondsSinceEpoch;
+    const lockMs = lockMinutes * 60000;
 
     var fails = await _readInt('adminFails');
-    final lockUntil = await _readInt('adminLockUntil');
+    var lockUntil = await _readInt('adminLockUntil');
 
     if (lockUntil > now) {
+      if (lockUntil - now > lockMs) {
+        // The PC clock went back: restart the wait at a full 10 minutes.
+        lockUntil = now + lockMs;
+        await writeSetting(_db, 'adminLockUntil', '$lockUntil');
+      }
       await _log(action, false, now);
       return LockedOut(_minutesLeft(lockUntil - now));
     }
@@ -132,8 +146,8 @@ class AdminLock {
 
     if (await _matches(password)) {
       if (fails != 0) await writeSetting(_db, 'adminFails', '0');
-      if (scope != null) _touched[scope] = _clock.nowUtc();
       await _log(action, true, now);
+      if (scope != null) _touched[scope] = _clock.nowUtc();
       return const Unlocked();
     }
 
@@ -158,16 +172,21 @@ class AdminLock {
       int.tryParse(await readSetting(_db, key) ?? '') ?? 0;
 
   Future<bool> _matches(String password) async {
-    final stored = await readSetting(_db, 'adminHash');
-    if (stored == null) return false;
-    final parts = stored.split(':');
-    if (parts.length != 4 || '${parts[0]}:${parts[1]}' != _prefix) {
+    try {
+      final stored = await readSetting(_db, 'adminHash');
+      if (stored == null) return false;
+      final parts = stored.split(':');
+      if (parts.length != 4 || '${parts[0]}:${parts[1]}' != _prefix) {
+        return false;
+      }
+      final salt = base64Decode(parts[2]);
+      final expected = base64Decode(parts[3]);
+      final actual = await Isolate.run(() => _hash(password, salt));
+      return _constantTimeEquals(actual, expected);
+    } catch (_) {
+      // A damaged hash or a failed hash run is a wrong try, never a crash.
       return false;
     }
-    final salt = base64Decode(parts[2]);
-    final expected = base64Decode(parts[3]);
-    final actual = await Isolate.run(() => _hash(password, salt));
-    return _constantTimeEquals(actual, expected);
   }
 
   Future<void> _log(String action, bool ok, int atMillis) => _db
