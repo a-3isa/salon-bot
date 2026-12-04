@@ -35,6 +35,30 @@ const _actionFlex = 11;
 /// Columns that sort from the biggest first (as in the mockup).
 const _bigFirst = {CutSort.date, CutSort.time, CutSort.price, CutSort.share};
 
+/// What the cuts tab is set to show: the filters, the words in the boxes and
+/// the sort. It lives outside the screen, so it stays while the payment
+/// screen is open in its place. The shell starts a new one (see
+/// [cutsViewProvider]) when the tab is left.
+///
+/// [fromText] and [toText] are what is typed in the range boxes; [from] and
+/// [to] are the last good days among them, and only those filter.
+class CutsView {
+  String period = 'month';
+  String fromText = '', toText = '', from = '', to = '';
+  String barber = '', service = '', method = '', price = '', status = '';
+  String search = '';
+  CutSort sort = CutSort.date;
+  bool ascending = false;
+}
+
+/// The state of the cuts tab. Invalidate it to start the next visit clean.
+final cutsViewProvider = Provider<CutsView>((ref) => CutsView());
+
+bool _badDay(String text) {
+  final day = latinDigits(text.trim());
+  return day.isNotEmpty && !isDayText(day);
+}
+
 /// The cuts tab: search, filters, totals that follow them, and the list.
 /// The password is asked by the shell before this opens.
 ///
@@ -52,12 +76,10 @@ class CutsScreen extends ConsumerStatefulWidget {
 }
 
 class _CutsScreenState extends ConsumerState<CutsScreen> {
-  String _period = 'month';
-  String _from = '', _to = '';
-  String _barber = '', _service = '', _method = '', _price = '', _status = '';
-  final _search = TextEditingController();
-  CutSort _sort = CutSort.date;
-  bool _ascending = false;
+  late final CutsView _v = ref.read(cutsViewProvider);
+  late final _search = TextEditingController(text: _v.search);
+  late final _fromBox = TextEditingController(text: _v.fromText);
+  late final _toBox = TextEditingController(text: _v.toText);
 
   List<CutRow> _rows = const [];
   CutTotals _totals = const CutTotals(count: 0, income: 0, shares: 0, salon: 0);
@@ -78,6 +100,8 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
   @override
   void dispose() {
     _search.dispose();
+    _fromBox.dispose();
+    _toBox.dispose();
     super.dispose();
   }
 
@@ -87,7 +111,7 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
     final clock = ref.read(clockProvider);
     final today = await workDayNow(db, clock);
     String? from, to;
-    switch (_period) {
+    switch (_v.period) {
       case 'today':
         from = to = today;
       case 'yest':
@@ -99,11 +123,11 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
         from = '${today.substring(0, 7)}-01';
         to = '${today.substring(0, 7)}-31';
       case 'range':
-        from = isDayText(_from) ? _from : null;
-        to = isDayText(_to) ? _to : null;
+        from = _v.from.isEmpty ? null : _v.from;
+        to = _v.to.isEmpty ? null : _v.to;
     }
     int? min, max;
-    switch (_price) {
+    switch (_v.price) {
       case '1':
         max = 7999;
       case '2':
@@ -112,19 +136,19 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
       case '3':
         min = 12001;
     }
-    final search = _search.text.trim();
+    final search = _v.search.trim();
     return CutFilter(
       fromDate: from,
       toDate: to,
-      staffId: _barber.isEmpty ? null : _barber,
-      serviceId: _service.isEmpty ? null : _service,
-      method: _method.isEmpty ? null : _method,
-      status: switch (_status) {
+      staffId: _v.barber.isEmpty ? null : _v.barber,
+      serviceId: _v.service.isEmpty ? null : _v.service,
+      method: _v.method.isEmpty ? null : _v.method,
+      status: switch (_v.status) {
         'ok' || 'ed' => 'saved',
         'no' => 'cancelled',
         _ => null,
       },
-      edited: switch (_status) {
+      edited: switch (_v.status) {
         'ok' => false,
         'ed' => true,
         _ => null,
@@ -139,8 +163,8 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
     final token = ++_token;
     final repo = ref.read(cutRepoProvider);
     final db = ref.read(dbProvider);
-    final sort = _sort;
-    final ascending = _ascending;
+    final sort = _v.sort;
+    final ascending = _v.ascending;
     try {
       final filter = await _filter();
       final rows = await repo.list(filter, sort, ascending: ascending);
@@ -175,22 +199,43 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
 
   void _sortBy(CutSort s) {
     _changed(() {
-      if (_sort == s) {
-        _ascending = !_ascending;
+      if (_v.sort == s) {
+        _v.ascending = !_v.ascending;
       } else {
-        _sort = s;
-        _ascending = !_bigFirst.contains(s);
+        _v.sort = s;
+        _v.ascending = !_bigFirst.contains(s);
       }
     });
   }
 
   void _clear() {
     _search.clear();
+    _fromBox.clear();
+    _toBox.clear();
     _changed(() {
-      _period = 'month';
-      _from = _to = '';
-      _barber = _service = _method = _price = _status = '';
+      _v.period = 'month';
+      _v.fromText = _v.toText = _v.from = _v.to = '';
+      _v.barber = _v.service = _v.method = _v.price = _v.status = '';
+      _v.search = '';
     });
+  }
+
+  /// A day typed in a range box. A good day (or an empty box) filters; a
+  /// half-typed one keeps the last good filter and shows the error line.
+  void _typedDay({required bool isFrom, required String text}) {
+    final day = latinDigits(text.trim());
+    final good = day.isEmpty || isDayText(day);
+    final before = isFrom ? _v.from : _v.to;
+    setState(() {
+      if (isFrom) {
+        _v.fromText = text;
+        if (good) _v.from = day;
+      } else {
+        _v.toText = text;
+        if (good) _v.to = day;
+      }
+    });
+    if (good && day != before) _reload();
   }
 
   void _closeEdit() {
@@ -244,7 +289,10 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
             key: const ValueKey('cuts-search'),
             label: S.ctSearchHint,
             controller: _search,
-            onChanged: (_) => _reload(),
+            onChanged: (v) {
+              _v.search = v;
+              _reload();
+            },
           ),
         ),
         const Spacer(),
@@ -287,82 +335,115 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
         onChanged: (v) => _changed(() => set(v)),
       ),
     );
-    return Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.end,
+    final badRange =
+        _v.period == 'range' && (_badDay(_v.fromText) || _badDay(_v.toText));
+    final t = context.sign;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        sel('cuts-f-period', S.ctPeriod, _period, [
-          ('today', S.today),
-          ('yest', S.ctYesterday),
-          ('week', S.ctWeek),
-          ('month', S.ctMonth),
-          ('range', S.ctRange),
-          ('all', S.ctAll),
-        ], (v) => _period = v),
-        if (_period == 'range') ...[
-          SizedBox(
-            width: 150,
-            child: Field(
-              key: const ValueKey('cuts-f-from'),
-              label: S.ctFrom,
-              onChanged: (v) => _changed(() => _from = v.trim()),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          children: [
+            sel('cuts-f-period', S.ctPeriod, _v.period, [
+              ('today', S.today),
+              ('yest', S.ctYesterday),
+              ('week', S.ctWeek),
+              ('month', S.ctMonth),
+              ('range', S.ctRange),
+              ('all', S.ctAll),
+            ], (v) => _v.period = v),
+            if (_v.period == 'range') ...[
+              SizedBox(
+                width: 150,
+                child: Field(
+                  key: const ValueKey('cuts-f-from'),
+                  label: S.ctFrom,
+                  controller: _fromBox,
+                  onChanged: (v) => _typedDay(isFrom: true, text: v),
+                ),
+              ),
+              SizedBox(
+                width: 150,
+                child: Field(
+                  key: const ValueKey('cuts-f-to'),
+                  label: S.ctTo,
+                  controller: _toBox,
+                  onChanged: (v) => _typedDay(isFrom: false, text: v),
+                ),
+              ),
+            ],
+            sel(
+              'cuts-f-barber',
+              S.fBarber,
+              _v.barber,
+              _all([for (final b in _barbers) (b.id, b.name)]),
+              (v) => _v.barber = v,
+            ),
+            sel(
+              'cuts-f-service',
+              S.ctService,
+              _v.service,
+              _all([for (final s in _services) (s.id, s.name)]),
+              (v) => _v.service = v,
+            ),
+            sel(
+              'cuts-f-method',
+              S.ctMethod,
+              _v.method,
+              _all(methods),
+              (v) => _v.method = v,
+            ),
+            sel(
+              'cuts-f-price',
+              S.ctPrice,
+              _v.price,
+              _all([
+                ('1', S.ctPriceUnder80),
+                ('2', S.ctPrice80to120),
+                ('3', S.ctPriceOver120),
+              ]),
+              (v) => _v.price = v,
+            ),
+            sel(
+              'cuts-f-status',
+              S.ctStatus,
+              _v.status,
+              _all([('ok', S.stOk), ('ed', S.stEdited), ('no', S.stCancelled)]),
+              (v) => _v.status = v,
+            ),
+            SignButton(
+              key: const ValueKey('cuts-f-clear'),
+              label: S.ctClear,
+              kind: SignKind.outline,
+              onPressed: _clear,
+            ),
+          ],
+        ),
+        if (badRange)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Container(
+                key: const ValueKey('cuts-f-error'),
+                color: t.act,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                child: Text(
+                  S.ctBadDay,
+                  style: TextStyle(
+                    color: t.at,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 17,
+                  ),
+                ),
+              ),
             ),
           ),
-          SizedBox(
-            width: 150,
-            child: Field(
-              key: const ValueKey('cuts-f-to'),
-              label: S.ctTo,
-              onChanged: (v) => _changed(() => _to = v.trim()),
-            ),
-          ),
-        ],
-        sel(
-          'cuts-f-barber',
-          S.fBarber,
-          _barber,
-          _all([for (final b in _barbers) (b.id, b.name)]),
-          (v) => _barber = v,
-        ),
-        sel(
-          'cuts-f-service',
-          S.ctService,
-          _service,
-          _all([for (final s in _services) (s.id, s.name)]),
-          (v) => _service = v,
-        ),
-        sel(
-          'cuts-f-method',
-          S.ctMethod,
-          _method,
-          _all(methods),
-          (v) => _method = v,
-        ),
-        sel(
-          'cuts-f-price',
-          S.ctPrice,
-          _price,
-          _all([
-            ('1', S.ctPriceUnder80),
-            ('2', S.ctPrice80to120),
-            ('3', S.ctPriceOver120),
-          ]),
-          (v) => _price = v,
-        ),
-        sel(
-          'cuts-f-status',
-          S.ctStatus,
-          _status,
-          _all([('ok', S.stOk), ('ed', S.stEdited), ('no', S.stCancelled)]),
-          (v) => _status = v,
-        ),
-        SignButton(
-          key: const ValueKey('cuts-f-clear'),
-          label: S.ctClear,
-          kind: SignKind.outline,
-          onPressed: _clear,
-        ),
       ],
     );
   }
@@ -431,8 +512,8 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
                     child: _HeaderCell(
                       key: ValueKey('cuts-sort-${c.$1.name}'),
                       label: c.$2,
-                      active: _sort == c.$1,
-                      ascending: _ascending,
+                      active: _v.sort == c.$1,
+                      ascending: _v.ascending,
                       onTap: () => _sortBy(c.$1),
                     ),
                   ),
@@ -470,11 +551,16 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
                     key: const ValueKey('cuts-list'),
                     itemCount: _rows.length,
                     itemExtent: _rowHeight,
-                    itemBuilder: (context, i) => _CutRowView(
-                      key: ValueKey('cut-row-${_rows[i].id}'),
-                      row: _rows[i],
-                      onEdit: () => setState(() => _editing = _rows[i]),
-                    ),
+                    itemBuilder: (context, i) {
+                      // The row is taken now: the list may be read again
+                      // before the button is pressed.
+                      final row = _rows[i];
+                      return _CutRowView(
+                        key: ValueKey('cut-row-${row.id}'),
+                        row: row,
+                        onEdit: () => setState(() => _editing = row),
+                      );
+                    },
                   ),
           ),
         ],

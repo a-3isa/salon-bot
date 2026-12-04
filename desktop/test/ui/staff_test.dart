@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salon_desk/core/clock.dart';
 import 'package:salon_desk/core/payout.dart';
@@ -13,10 +17,42 @@ import 'package:salon_desk/printing/receipt_printer.dart';
 import 'package:salon_desk/printing/record_sheet.dart';
 import 'package:salon_desk/security/admin_lock.dart';
 import 'package:salon_desk/strings.dart';
+import 'package:salon_desk/ui/providers.dart';
 
 import 'helpers.dart';
 
 const _today = '2026-12-04';
+
+/// Counts the removals, can hold one at [gate] (a slow save), and can fail
+/// every rule read.
+class _SpyStaffRepo extends StaffRepo {
+  _SpyStaffRepo(super.db, super.clock);
+
+  int removes = 0;
+  Completer<void>? gate;
+  bool failRules = false;
+
+  @override
+  Future<RemoveResult> remove(String id) async {
+    removes++;
+    await gate?.future;
+    return super.remove(id);
+  }
+
+  @override
+  Future<PayRule> ruleOn(String id, String date) async {
+    if (failRules) throw StateError('no rule');
+    return super.ruleOn(id, date);
+  }
+}
+
+List<Override> _spying(void Function(_SpyStaffRepo) got) => [
+  staffRepoProvider.overrideWith((ref) {
+    final repo = _SpyStaffRepo(ref.watch(dbProvider), ref.watch(clockProvider));
+    got(repo);
+    return repo;
+  }),
+];
 
 /// 2026-12-04 (a Friday), 3 PM local, whatever the time zone of the PC.
 FakeClock _clock() => FakeClock(DateTime(2026, 12, 4, 15).toUtc());
@@ -148,8 +184,15 @@ Future<(AppHarness, _Salon)> _start(
   Size size = const Size(1366, 768),
   String theme = 'signboard',
   bool worker = true,
+  List<Override> overrides = const [],
 }) async {
-  final h = await pumpApp(tester, size: size, theme: theme, clock: _clock());
+  final h = await pumpApp(
+    tester,
+    size: size,
+    theme: theme,
+    clock: _clock(),
+    overrides: overrides,
+  );
   final s = _Salon(h);
   await s.setUp(tester, worker_: worker);
   return (h, s);
@@ -392,15 +435,26 @@ void main() {
   });
 
   testWidgets('a double press on remove asks the repo once', (tester) async {
-    final (h, s) = await _start(tester, worker: false);
+    late _SpyStaffRepo spy;
+    final (h, s) = await _start(
+      tester,
+      worker: false,
+      overrides: _spying((r) => spy = r),
+    );
     await _openTeam(tester);
     await _tap(tester, _key('staff-edit-${s.bilal}'));
     await _password(tester, testPassword);
+    // A slow removal, so the second press arrives while the first is on.
+    spy.gate = Completer<void>();
     await tester.ensureVisible(_key('sf-remove'));
     await tester.tap(_key('sf-remove'));
     await tester.tap(_key('sf-remove'), warnIfMissed: false);
     await tester.pump();
     await settleApp(tester);
+    expect(spy.removes, 1);
+    spy.gate!.complete();
+    await settleApp(tester);
+    expect(spy.removes, 1);
     final row = await s.run(
       tester,
       () => (h.db.select(
@@ -409,6 +463,74 @@ void main() {
     );
     expect(row.active, isFalse);
     await _flushToast(tester);
+  });
+
+  testWidgets('the staff form cannot be closed while a removal is being '
+      'saved', (tester) async {
+    late _SpyStaffRepo spy;
+    final (_, s) = await _start(
+      tester,
+      worker: false,
+      overrides: _spying((r) => spy = r),
+    );
+    await _openTeam(tester);
+    await _tap(tester, _key('staff-edit-${s.bilal}'));
+    await _password(tester, testPassword);
+    spy.gate = Completer<void>();
+    await tester.ensureVisible(_key('sf-remove'));
+    await tester.tap(_key('sf-remove'));
+    await tester.pump();
+    await settleApp(tester);
+    expect(spy.removes, 1);
+
+    // The Escape key, a click outside and the back button do nothing.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settleApp(tester);
+    expect(_key('staff-form'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await settleApp(tester);
+    expect(_key('staff-form'), findsOneWidget);
+    final close = find.descendant(
+      of: _key('sf-close'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.widget<InkWell>(close.first).onTap, isNull);
+
+    spy.gate!.complete();
+    await settleApp(tester);
+    expect(_key('staff-form'), findsNothing);
+    expect(_key('staff-card-${s.bilal}'), findsNothing);
+    await _flushToast(tester);
+  });
+
+  testWidgets('pay setup that cannot read the saved rule says so and cannot '
+      'be saved', (tester) async {
+    late _SpyStaffRepo spy;
+    final (_, s) = await _start(tester, overrides: _spying((r) => spy = r));
+    await _openTeam(tester);
+    spy.failRules = true;
+    await _tap(tester, _key('staff-pay-${s.ahmed}'));
+    await _password(tester, testPassword);
+
+    expect(_key('pay-setup-screen'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _key('ps-error'),
+        matching: find.text(S.psLoadFailed),
+      ),
+      findsOneWidget,
+    );
+    final save = find.descendant(
+      of: _key('ps-save'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.widget<InkWell>(save.first).onTap, isNull);
+    // Nothing was written.
+    spy.failRules = false;
+    expect(
+      await s.run(tester, () => s.staff.ruleOn(s.ahmed, _today)),
+      PercentRule(40),
+    );
   });
 
   testWidgets('record lists cut, customer, service, price, share, receipt, '

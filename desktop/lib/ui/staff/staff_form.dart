@@ -191,109 +191,116 @@ class _StaffFormState extends ConsumerState<StaffForm> {
         ? S.sfEdit(s.name)
         : (_worker ? S.sfNewWorker : S.sfNewBarber);
     Widget gap() => const SizedBox(height: 12);
-    return DialogFrame(
-      key: const ValueKey('staff-form'),
-      title: title,
-      width: 560,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Field(
-            key: const ValueKey('sf-name'),
-            label: S.sfName,
-            controller: _name,
-            autofocus: true,
-            onChanged: (_) => setState(() => _error = null),
-          ),
-          if (_worker) ...[
-            gap(),
+    // While a save or a removal is under way the window cannot be closed
+    // (Escape, a click outside and the back button all do nothing).
+    return PopScope(
+      canPop: !_busy,
+      child: DialogFrame(
+        key: const ValueKey('staff-form'),
+        title: title,
+        width: 560,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Field(
-              key: const ValueKey('sf-role'),
-              label: S.sfRole,
-              controller: _role,
-            ),
-            gap(),
-            Field(
-              key: const ValueKey('sf-hours'),
-              label: S.sfHours,
-              controller: _hours,
-            ),
-            gap(),
-            Field(
-              key: const ValueKey('sf-salary'),
-              label: S.sfSalary,
-              controller: _salary,
-              keyboardType: TextInputType.number,
+              key: const ValueKey('sf-name'),
+              label: S.sfName,
+              controller: _name,
+              autofocus: true,
               onChanged: (_) => setState(() => _error = null),
             ),
-          ] else if (!_editing) ...[
+            if (_worker) ...[
+              gap(),
+              Field(
+                key: const ValueKey('sf-role'),
+                label: S.sfRole,
+                controller: _role,
+              ),
+              gap(),
+              Field(
+                key: const ValueKey('sf-hours'),
+                label: S.sfHours,
+                controller: _hours,
+              ),
+              gap(),
+              Field(
+                key: const ValueKey('sf-salary'),
+                label: S.sfSalary,
+                controller: _salary,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() => _error = null),
+              ),
+            ] else if (!_editing) ...[
+              gap(),
+              Field(
+                key: const ValueKey('sf-pct'),
+                label: S.sfPct,
+                controller: _pct,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() => _error = null),
+              ),
+            ],
             gap(),
-            Field(
-              key: const ValueKey('sf-pct'),
-              label: S.sfPct,
-              controller: _pct,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() => _error = null),
+            SignSelect<int>(
+              key: const ValueKey('sf-weekly'),
+              label: S.sfWeekly,
+              value: _weekly,
+              items: [for (var i = 0; i < 7; i++) (i, S.weekdays[i])],
+              onChanged: (v) => setState(() => _weekly = v),
             ),
-          ],
-          gap(),
-          SignSelect<int>(
-            key: const ValueKey('sf-weekly'),
-            label: S.sfWeekly,
-            value: _weekly,
-            items: [for (var i = 0; i < 7; i++) (i, S.weekdays[i])],
-            onChanged: (v) => setState(() => _weekly = v),
-          ),
-          if (_error != null) ...[
-            gap(),
-            Semantics(
-              liveRegion: true,
-              child: Container(
-                key: const ValueKey('sf-error'),
-                color: t.act,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Text(
-                  _error!,
-                  style: TextStyle(
-                    color: t.at,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 18,
+            if (_error != null) ...[
+              gap(),
+              Semantics(
+                liveRegion: true,
+                child: Container(
+                  key: const ValueKey('sf-error'),
+                  color: t.act,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: t.at,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 18,
+                    ),
                   ),
                 ),
               ),
+            ],
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                SignButton(
+                  key: const ValueKey('sf-save'),
+                  label: S.save,
+                  icon: Icons.check,
+                  kind: SignKind.main,
+                  onPressed: _save,
+                ),
+                SignButton(
+                  key: const ValueKey('sf-close'),
+                  label: S.back,
+                  kind: SignKind.outline,
+                  onPressed: _busy
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                ),
+                if (_editing)
+                  SignButton(
+                    key: const ValueKey('sf-remove'),
+                    label: S.sfRemove,
+                    kind: SignKind.outline,
+                    onPressed: _remove,
+                  ),
+              ],
             ),
           ],
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              SignButton(
-                key: const ValueKey('sf-save'),
-                label: S.save,
-                icon: Icons.check,
-                kind: SignKind.main,
-                onPressed: _save,
-              ),
-              SignButton(
-                key: const ValueKey('sf-close'),
-                label: S.back,
-                kind: SignKind.outline,
-                onPressed: () => Navigator.of(context).pop(false),
-              ),
-              if (_editing)
-                SignButton(
-                  key: const ValueKey('sf-remove'),
-                  label: S.sfRemove,
-                  kind: SignKind.outline,
-                  onPressed: _remove,
-                ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

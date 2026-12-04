@@ -276,7 +276,8 @@ abstract final class S {
   static const ctTotalCuts = 'القصات';
   static const ctTotalIncome = 'الدخل قبل الخصم';
   static const ctTotalShares = 'نصيب الحلاقين';
-  static const ctTotalSalon = 'للصالون';
+  static const ctTotalSalon = 'للصالون قبل الخصم';
+  static const ctBadDay = 'اكتب اليوم كده: 2026-12-04';
 
   // Edit a cut
   static String ceTitle(String name) => 'تعديل قصة $name';
@@ -311,6 +312,7 @@ abstract final class S {
   static String cePaidDiff(String pounds) => 'الزبون دفع الفرق $pounds جنيه';
   static String ceBackDiff(String pounds) => 'رجّعنا للزبون $pounds جنيه';
   static const ceSaved = 'التعديل اتحفظ';
+  static const ceSavedNoReceipt = 'التعديل اتحفظ، بس الإيصال ماظهرش.';
   static const ceCancelTitle = 'تلغي القصة؟';
   static String ceCancelText(String price, String share, String barber) =>
       'هيرجع للزبون $price جنيه، وينزل $share من نصيب $barber. '
@@ -425,4 +427,5 @@ abstract final class S {
   static const psBadPct = 'النسبة من 0 إلى 100';
   static const psBadSalary = 'المرتب لازم رقم من صفر وفوق.';
   static const psSaved = 'اتحفظ. يمشي على القصات الجديدة.';
+  static const psLoadFailed = 'مقدرتش أقرا طريقة الدفع. ارجع وجرب تاني.';
 }

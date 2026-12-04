@@ -113,6 +113,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     for (final s in _allScopes) {
       lock.close(s);
     }
+    if (_tab == _Tab.cuts) ref.invalidate(cutsViewProvider);
     if (_tab != _Tab.bookings) setState(() => _tab = _Tab.bookings);
   }
 
@@ -137,6 +138,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Leaving a locked screen closes it: coming back asks again.
     final left = _scopeOf(_tab);
     if (left != null) ref.read(adminLockProvider).close(left);
+    // The cuts tab starts clean the next time.
+    if (_tab == _Tab.cuts) ref.invalidate(cutsViewProvider);
     setState(() {
       _tab = next;
       _paying = false;

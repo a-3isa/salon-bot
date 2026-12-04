@@ -109,11 +109,12 @@ class _CutReceiptDialogState extends ConsumerState<_CutReceiptDialog> {
   }
 
   Future<void> _refund(SaleItem item) async {
-    final done = await showDialog<bool>(
+    await showDialog<bool>(
       context: context,
       builder: (_) => _RefundDialog(item: item),
     );
-    if (done == true && mounted) _load();
+    // Whatever way it closed, what the receipt shows is read again.
+    if (mounted) _load();
   }
 
   @override
@@ -326,64 +327,70 @@ class _RefundDialogState extends ConsumerState<_RefundDialog> {
   @override
   Widget build(BuildContext context) {
     final t = context.sign;
-    return DialogFrame(
-      key: const ValueKey('refund-dialog'),
-      title: S.crReasonTitle(widget.item.name),
-      width: 520,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Field(
-            key: const ValueKey('refund-reason'),
-            label: S.crReasonLabel,
-            controller: _reason,
-            autofocus: true,
-            onChanged: (_) => setState(() => _error = null),
-            onSubmitted: (_) => _confirm(),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Semantics(
-              liveRegion: true,
-              child: Container(
-                key: const ValueKey('refund-error'),
-                color: t.act,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Text(
-                  _error!,
-                  style: TextStyle(
-                    color: t.at,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 18,
+    // While the refund is being saved the window cannot be closed (Escape, a
+    // click outside and the back button all do nothing).
+    return PopScope(
+      canPop: !_busy,
+      child: DialogFrame(
+        key: const ValueKey('refund-dialog'),
+        title: S.crReasonTitle(widget.item.name),
+        width: 520,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Field(
+              key: const ValueKey('refund-reason'),
+              label: S.crReasonLabel,
+              controller: _reason,
+              autofocus: true,
+              onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) => _confirm(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Semantics(
+                liveRegion: true,
+                child: Container(
+                  key: const ValueKey('refund-error'),
+                  color: t.act,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: t.at,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 18,
+                    ),
                   ),
                 ),
               ),
+            ],
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                SignButton(
+                  key: const ValueKey('refund-confirm'),
+                  label: S.bookDone,
+                  kind: SignKind.main,
+                  onPressed: _confirm,
+                ),
+                SignButton(
+                  key: const ValueKey('refund-back'),
+                  label: S.back,
+                  kind: SignKind.outline,
+                  onPressed: _busy
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                ),
+              ],
             ),
           ],
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              SignButton(
-                key: const ValueKey('refund-confirm'),
-                label: S.bookDone,
-                kind: SignKind.main,
-                onPressed: _confirm,
-              ),
-              SignButton(
-                label: S.back,
-                kind: SignKind.outline,
-                onPressed: _busy
-                    ? null
-                    : () => Navigator.of(context).pop(false),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

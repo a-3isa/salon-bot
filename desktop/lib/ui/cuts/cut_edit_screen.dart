@@ -305,11 +305,18 @@ class _CutEditScreenState extends ConsumerState<CutEditScreen> {
             _error = _problem(message);
           });
         case Edited(:final newReceiptId):
+          // The edit is saved now. A receipt window that fails to open must
+          // not say it was not.
+          var shown = true;
           if (newReceipt && newReceiptId != null) {
-            await showReceipt(context, newReceiptId, print: true);
+            try {
+              await showReceipt(context, newReceiptId, print: true);
+            } catch (_) {
+              shown = false;
+            }
             if (!mounted) return;
           }
-          showToast(context, S.ceSaved);
+          showToast(context, shown ? S.ceSaved : S.ceSavedNoReceipt);
           close();
       }
     } catch (_) {
@@ -415,7 +422,8 @@ class _CutEditScreenState extends ConsumerState<CutEditScreen> {
                 key: const ValueKey('ce-back'),
                 label: S.back,
                 kind: SignKind.outline,
-                onPressed: widget.onClose,
+                // Not while a save or a cancel is under way.
+                onPressed: _busy ? null : widget.onClose,
               ),
             ],
           ),

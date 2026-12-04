@@ -191,14 +191,15 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   Future<void> _new() async {
     final kind = _kind;
     if (!await _ask(S.actionStaffAdd) || !mounted) return;
-    final saved = await showStaffForm(context, kind: kind);
-    if (saved && mounted) _reload();
+    await showStaffForm(context, kind: kind);
+    // Whatever way the form closed, the cards are read again.
+    if (mounted) _reload();
   }
 
   Future<void> _edit(StaffData s) async {
     if (!await _ask(S.actionStaffEdit) || !mounted) return;
-    final saved = await showStaffForm(context, kind: s.kind, staff: s);
-    if (saved && mounted) _reload();
+    await showStaffForm(context, kind: s.kind, staff: s);
+    if (mounted) _reload();
   }
 
   Future<void> _openRecord(StaffData s) async {

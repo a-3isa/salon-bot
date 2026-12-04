@@ -36,6 +36,7 @@ class _PaySetupScreenState extends ConsumerState<PaySetupScreen> {
   final _salary = TextEditingController();
   bool _percent = true;
   bool _loaded = false;
+  bool _loadFailed = false;
   String? _focused;
 
   /// Set before the first await of a save.
@@ -75,8 +76,9 @@ class _PaySetupScreenState extends ConsumerState<PaySetupScreen> {
         _loaded = true;
       });
     } catch (_) {
+      // The saved rule is unknown: say so, and never offer to save over it.
       if (!mounted) return;
-      setState(() => _loaded = true);
+      setState(() => _loadFailed = true);
     }
   }
 
@@ -86,7 +88,7 @@ class _PaySetupScreenState extends ConsumerState<PaySetupScreen> {
   });
 
   Future<void> _save() async {
-    if (_busy) return;
+    if (_busy || !_loaded) return;
     final PayRule rule;
     if (_percent) {
       final pct = int.tryParse(latinDigits(_pct.text.trim()));
@@ -137,6 +139,7 @@ class _PaySetupScreenState extends ConsumerState<PaySetupScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.sign;
+    final error = _loadFailed ? S.psLoadFailed : _error;
     return Column(
       key: const ValueKey('pay-setup-screen'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -182,7 +185,7 @@ class _PaySetupScreenState extends ConsumerState<PaySetupScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_error != null) ...[
+                if (error != null) ...[
                   Semantics(
                     liveRegion: true,
                     child: Container(
@@ -193,7 +196,7 @@ class _PaySetupScreenState extends ConsumerState<PaySetupScreen> {
                         vertical: 10,
                       ),
                       child: Text(
-                        _error!,
+                        error,
                         style: TextStyle(
                           color: t.at,
                           fontWeight: FontWeight.w700,

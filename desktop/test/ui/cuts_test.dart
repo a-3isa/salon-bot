@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value, OrderingTerm, CustomExpression;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salon_desk/core/clock.dart';
@@ -12,17 +15,21 @@ import 'package:salon_desk/db/app_db.dart' hide PayRule;
 import 'package:salon_desk/security/admin_lock.dart';
 import 'package:salon_desk/strings.dart';
 import 'package:salon_desk/ui/providers.dart';
+import 'package:salon_desk/ui/widgets/sign_select.dart';
 
 import 'helpers.dart';
 
 /// 2026-12-04, 3 PM local, whatever the time zone of the PC.
 FakeClock _clock() => FakeClock(DateTime(2026, 12, 4, 15).toUtc());
 
-/// Counts the calls that change money, so a double press can be seen.
+/// Counts the calls that change money, so a double press can be seen. While
+/// [gate] is set, an edit or a refund waits for it (a slow save).
 class _CountingCutRepo extends CutRepo {
   _CountingCutRepo(super.db, super.clock, super.staff);
 
   int edits = 0, cancels = 0, refunds = 0;
+  bool? lastSettled, lastNewReceipt;
+  Completer<void>? gate;
 
   @override
   Future<EditResult> edit(
@@ -31,8 +38,11 @@ class _CountingCutRepo extends CutRepo {
     required String reason,
     required bool settled,
     required bool newReceipt,
-  }) {
+  }) async {
     edits++;
+    lastSettled = settled;
+    lastNewReceipt = newReceipt;
+    await gate?.future;
     return super.edit(
       id,
       e,
@@ -52,11 +62,25 @@ class _CountingCutRepo extends CutRepo {
   Future<EditResult> refundProduct(
     String saleItemId, {
     required String reason,
-  }) {
+  }) async {
     refunds++;
+    await gate?.future;
     return super.refundProduct(saleItemId, reason: reason);
   }
 }
+
+/// A counting repo in the provider override list.
+List<Override> _counting(void Function(_CountingCutRepo) got) => [
+  cutRepoProvider.overrideWith((ref) {
+    final repo = _CountingCutRepo(
+      ref.watch(dbProvider),
+      ref.watch(clockProvider),
+      ref.watch(staffRepoProvider),
+    );
+    got(repo);
+    return repo;
+  }),
+];
 
 /// The salon of a test: two barbers (Ahmed 40 percent, Bilal 50 percent),
 /// services (haircut 170, beard 40, mask 25) and products (gel, shampoo).
@@ -235,6 +259,37 @@ List<String> _rowIds(WidgetTester tester) => [
 
 Future<void> _flushToast(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 4));
+}
+
+/// Picks [label] in the drop-down [filter].
+Future<void> _pick(WidgetTester tester, String filter, String label) async {
+  await _tap(
+    tester,
+    find.descendant(
+      of: _key(filter),
+      matching: find.byType(DropdownButton<String>),
+    ),
+  );
+  // The menu is the last thing in the tree; table cells come before it.
+  await _tap(tester, find.text(label).last);
+}
+
+String _boxText(WidgetTester tester, String key) =>
+    tester.widget<TextField>(_input(key)).controller!.text;
+
+/// Starts a save of the first cut and holds the repo at the gate.
+Future<void> _startSlowSave(
+  WidgetTester tester,
+  _CountingCutRepo counting,
+) async {
+  await _type(tester, 'ce-price', '190');
+  await _type(tester, 'ce-reason', 'سعر غلط');
+  counting.gate = Completer<void>();
+  await tester.ensureVisible(_key('ce-save'));
+  await tester.tap(_key('ce-save'));
+  await tester.pump();
+  await settleApp(tester);
+  expect(counting.edits, 1);
 }
 
 void main() {
@@ -696,6 +751,12 @@ void main() {
     final bilalCut = await s.run(tester, () => s.cutOf(paid));
     await _openCuts(tester);
 
+    // Income and salon both say they are before the discount.
+    expect(find.text(S.ctTotalIncome), findsOneWidget);
+    expect(find.text(S.ctTotalSalon), findsOneWidget);
+    expect(S.ctTotalIncome, contains('قبل الخصم'));
+    expect(S.ctTotalSalon, contains('قبل الخصم'));
+
     // All: three counted cuts (the cancelled one is listed but not counted).
     expect(_rowIds(tester), hasLength(4));
     expect(_text('cuts-total-count'), '3');
@@ -761,6 +822,277 @@ void main() {
       findsOneWidget,
     );
     expect(h.db, isNotNull);
+  });
+
+  testWidgets('the from-to boxes always show the dates that filter the list; '
+      'a bad date shows an error and keeps the last good filter', (
+    tester,
+  ) async {
+    final (h, s) = await _start(tester);
+    final old = await s.run(tester, () => s.pay(name: 'سامي'));
+    await s.run(tester, () => s.pay(name: 'نادر'));
+    final oldId = await s.run(tester, () => s.cutOf(old));
+    await s.run(
+      tester,
+      () => (h.db.update(h.db.cuts)..where((c) => c.id.equals(oldId))).write(
+        const CutsCompanion(date: Value('2026-11-20')),
+      ),
+    );
+    await _openCuts(tester);
+    expect(_rowIds(tester), hasLength(1)); // this month: only the new cut
+
+    await _pick(tester, 'cuts-f-period', S.ctRange);
+    expect(_key('cuts-f-error'), findsNothing);
+    await _type(tester, 'cuts-f-from', '2026-11-01');
+    await _type(tester, 'cuts-f-to', '2026-11-30');
+    expect(_rowIds(tester), [oldId]);
+
+    // Open the cut and come back: the boxes still show the dates, and the
+    // list is still filtered by them.
+    await _tap(tester, _key('cut-edit-$oldId'));
+    expect(_key('cut-edit-screen'), findsOneWidget);
+    await _tap(tester, _key('ce-back'));
+    expect(_boxText(tester, 'cuts-f-from'), '2026-11-01');
+    expect(_boxText(tester, 'cuts-f-to'), '2026-11-30');
+    expect(_rowIds(tester), [oldId]);
+
+    // Another period and back to the range: same dates, same list.
+    await _pick(tester, 'cuts-f-period', S.ctAll);
+    expect(_key('cuts-f-from'), findsNothing);
+    expect(_rowIds(tester), hasLength(2));
+    await _pick(tester, 'cuts-f-period', S.ctRange);
+    expect(_boxText(tester, 'cuts-f-from'), '2026-11-01');
+    expect(_boxText(tester, 'cuts-f-to'), '2026-11-30');
+    expect(_rowIds(tester), [oldId]);
+
+    // A half-typed day: the error shows, the last good filter stays.
+    await _type(tester, 'cuts-f-to', '2026-11-3');
+    expect(_key('cuts-f-error'), findsOneWidget);
+    expect(find.text(S.ctBadDay), findsOneWidget);
+    expect(_rowIds(tester), [oldId]);
+    await _type(tester, 'cuts-f-to', '2026-11-30');
+    expect(_key('cuts-f-error'), findsNothing);
+
+    // Arabic digits count as the same day; an empty box lifts that end.
+    await _type(tester, 'cuts-f-from', '٢٠٢٦-١١-٢١');
+    expect(_key('cuts-f-error'), findsNothing);
+    expect(_rowIds(tester), isEmpty);
+    await _type(tester, 'cuts-f-from', '');
+    expect(_rowIds(tester), [oldId]);
+
+    // Clearing the filters empties the boxes too.
+    await _type(tester, 'cuts-f-from', '2026-11-25');
+    await _tap(tester, _key('cuts-f-clear'));
+    await _pick(tester, 'cuts-f-period', S.ctRange);
+    expect(_boxText(tester, 'cuts-f-from'), isEmpty);
+    expect(_boxText(tester, 'cuts-f-to'), isEmpty);
+    expect(_rowIds(tester), hasLength(2));
+  });
+
+  testWidgets('the filters survive the payment screen and are reset when the '
+      'tab is left', (tester) async {
+    final (_, s) = await _start(tester);
+    await s.run(tester, () => s.pay(name: 'سامي', barber: s.ahmed));
+    await s.run(tester, () => s.pay(name: 'نادر', barber: s.bilal));
+    await _openCuts(tester);
+    expect(_rowIds(tester), hasLength(2));
+
+    await _pick(tester, 'cuts-f-barber', 'بلال');
+    await _type(tester, 'cuts-search', 'نادر');
+    expect(_rowIds(tester), hasLength(1));
+
+    await _tap(tester, _key('cuts-new'));
+    expect(_key('pay-screen'), findsOneWidget);
+    await _tap(tester, find.text(S.tabCuts));
+    expect(_key('pay-screen'), findsNothing);
+    expect(
+      tester.widget<SignSelect<String>>(_key('cuts-f-barber')).value,
+      s.bilal,
+    );
+    expect(_boxText(tester, 'cuts-search'), 'نادر');
+    expect(_rowIds(tester), hasLength(1));
+    expect(_text('cuts-total-count'), '1');
+
+    // Leaving the tab starts the next visit clean.
+    await tester.tap(find.text(S.tabBookings));
+    await settleApp(tester);
+    await _openCuts(tester);
+    expect(tester.widget<SignSelect<String>>(_key('cuts-f-barber')).value, '');
+    expect(_boxText(tester, 'cuts-search'), isEmpty);
+    expect(_rowIds(tester), hasLength(2));
+  });
+
+  testWidgets('the refund window cannot be closed while the refund is being '
+      'saved', (tester) async {
+    late _CountingCutRepo counting;
+    final (h, s) = await _start(
+      tester,
+      overrides: _counting((r) => counting = r),
+    );
+    final paid = await s.run(tester, () => s.pay(productNames: ['جل']));
+    final id = await s.run(tester, () => s.cutOf(paid));
+    final item = await s.run(
+      tester,
+      () => (h.db.select(
+        h.db.saleItems,
+      )..where((i) => i.kind.equals('product'))).getSingle(),
+    );
+    await _openCuts(tester);
+    await _tap(tester, _key('cut-edit-$id'));
+    await _tap(tester, _key('ce-receipt'));
+    await _tap(tester, _key('refund-${item.id}'));
+    await _type(tester, 'refund-reason', 'الزبون رجّعه');
+
+    counting.gate = Completer<void>();
+    await tester.tap(_key('refund-confirm'));
+    await tester.pump();
+    await settleApp(tester);
+    expect(counting.refunds, 1);
+
+    // The Escape key, a click outside and the back button do nothing.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settleApp(tester);
+    expect(_key('refund-dialog'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await settleApp(tester);
+    expect(_key('refund-dialog'), findsOneWidget);
+    final back = find.descendant(
+      of: _key('refund-back'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.widget<InkWell>(back.first).onTap, isNull);
+
+    counting.gate!.complete();
+    await settleApp(tester);
+    expect(_key('refund-dialog'), findsNothing);
+    final after = await s.run(
+      tester,
+      () => (h.db.select(
+        h.db.saleItems,
+      )..where((i) => i.id.equals(item.id))).getSingle(),
+    );
+    expect(after.active, isFalse);
+    expect(counting.refunds, 1);
+    await _tap(tester, _key('receipt-close'));
+    await _flushToast(tester);
+  });
+
+  testWidgets('the back button is off while a save runs', (tester) async {
+    late _CountingCutRepo counting;
+    final (h, s) = await _start(
+      tester,
+      overrides: _counting((r) => counting = r),
+    );
+    final paid = await s.run(tester, s.pay);
+    final id = await s.run(tester, () => s.cutOf(paid));
+    await _openCuts(tester);
+    await _tap(tester, _key('cut-edit-$id'));
+    await _startSlowSave(tester, counting);
+
+    final back = find.descendant(
+      of: _key('ce-back'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.widget<InkWell>(back.first).onTap, isNull);
+    expect(_key('cut-edit-screen'), findsOneWidget);
+
+    counting.gate!.complete();
+    await settleApp(tester);
+    expect(_key('cut-edit-screen'), findsNothing);
+    final cut = await s.run(tester, () => h.db.select(h.db.cuts).getSingle());
+    expect(cut.price, 19000);
+    expect(counting.edits, 1);
+    await _flushToast(tester);
+  });
+
+  testWidgets('unticking "the customer paid the difference" reaches the repo '
+      'as not settled; a plain save makes no new receipt', (tester) async {
+    late _CountingCutRepo counting;
+    final (h, s) = await _start(
+      tester,
+      overrides: _counting((r) => counting = r),
+    );
+    final paid = await s.run(tester, s.pay);
+    final id = await s.run(tester, () => s.cutOf(paid));
+    await _openCuts(tester);
+    await _tap(tester, _key('cut-edit-$id'));
+    await _type(tester, 'ce-price', '190');
+    await _type(tester, 'ce-reason', 'سعر غلط');
+    expect(find.text(S.cePaidDiff('20')), findsOneWidget);
+    await _tap(tester, _key('ce-settled'));
+    await _tap(tester, _key('ce-save'));
+
+    expect(counting.edits, 1);
+    expect(counting.lastSettled, isFalse);
+    expect(counting.lastNewReceipt, isFalse);
+    final cut = await s.run(tester, () => h.db.select(h.db.cuts).getSingle());
+    expect(cut.price, 19000);
+    // The one receipt of the sale is still the only one; nothing was drawn
+    // or printed.
+    final receipts = await s.run(
+      tester,
+      () => h.db.select(h.db.receipts).get(),
+    );
+    expect(receipts, hasLength(1));
+    expect(h.receipts, isEmpty);
+    expect(h.printer.calls, 0);
+    await _flushToast(tester);
+  });
+
+  testWidgets('changing the barber previews the old and the new share', (
+    tester,
+  ) async {
+    final (h, s) = await _start(tester);
+    final paid = await s.run(tester, s.pay);
+    final id = await s.run(tester, () => s.cutOf(paid));
+    await _openCuts(tester);
+    await _tap(tester, _key('cut-edit-$id'));
+    expect(_key('ce-change-staffId'), findsNothing);
+
+    await _pick(tester, 'ce-barber', 'بلال');
+    expect(_key('ce-change-staffId'), findsOneWidget);
+    final from = _key('ce-change-share-from');
+    final to = _key('ce-change-share-to');
+    expect(from, findsOneWidget);
+    expect(to, findsOneWidget);
+    // Ahmed (40 percent of 170) loses 68; Bilal (50 percent) gets 85.
+    expect(
+      find.descendant(of: from, matching: find.textContaining('68')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: to, matching: find.textContaining('85')),
+      findsOneWidget,
+    );
+    // Looking saves nothing.
+    final cut = await s.run(tester, () => h.db.select(h.db.cuts).getSingle());
+    expect(cut.staffId, s.ahmed);
+    expect(cut.share, 6800);
+  });
+
+  testWidgets('saving with nothing changed says so and asks no password', (
+    tester,
+  ) async {
+    late _CountingCutRepo counting;
+    final (h, s) = await _start(
+      tester,
+      overrides: _counting((r) => counting = r),
+    );
+    final paid = await s.run(tester, s.pay);
+    final id = await s.run(tester, () => s.cutOf(paid));
+    await _openCuts(tester);
+    await _tap(tester, _key('cut-edit-$id'));
+    await _type(tester, 'ce-reason', 'تجربة');
+    h.lock.close(AdminScope.cuts);
+
+    await _tap(tester, _key('ce-save'));
+    expect(_key('admin-dialog'), findsNothing);
+    expect(
+      find.descendant(of: _key('ce-error'), matching: find.text(S.ceNothing)),
+      findsOneWidget,
+    );
+    expect(counting.edits, 0);
+    expect(_key('cut-edit-screen'), findsOneWidget);
   });
 
   for (final size in const [Size(1366, 768), Size(1440, 900)]) {
