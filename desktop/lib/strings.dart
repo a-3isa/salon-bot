@@ -49,6 +49,12 @@ abstract final class S {
   static const bookNotFound = 'الحجز ده مش موجود';
   static const bookNotOpen = 'الحجز ده اتقفل أو اتلغى';
 
+  // Payment methods (words as in the mockup)
+  static const methodCash = 'كاش';
+  static const methodCard = 'فيزا';
+  static const methodInstapay = 'إنستاباي';
+  static const methodWallet = 'محفظة';
+
   // Print test page
   static const printTestTitle = 'تجربة الطباعة';
   static const printer = 'الطابعة';
