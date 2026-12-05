@@ -5,12 +5,12 @@ import 'package:path/path.dart' as p;
 import '../security/license.dart' show licenseFileName;
 
 /// Name of the app's data folder, inside the user's profile folder.
-const appFolderName = 'SalonDesk';
+const appFolderName = 'Maqas';
 
 /// Name of the database file in the data folder.
 const databaseFileName = 'salon.db';
 
-/// The path of the app's data folder: `<user profile>\SalonDesk`.
+/// The path of the app's data folder: `<user profile>\Maqas`.
 ///
 /// It is NOT under AppData on purpose. A program installed from an MSIX
 /// package has its new files under `AppData\Local` and `AppData\Roaming`

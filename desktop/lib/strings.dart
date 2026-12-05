@@ -1,7 +1,7 @@
 /// Every Arabic text of the app lives here. Later tasks add to it.
 abstract final class S {
   // App
-  static const appName = 'صالون';
+  static const appName = 'مقص';
 
   // Booking windows
   static const windowFrom = 'من';

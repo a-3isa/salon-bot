@@ -56,13 +56,13 @@ flutter:
 # Windows installer (dart run msix:create). See README.md, "Build the installer".
 # Nothing here is a secret: the certificate itself stays on the owner's PC.
 msix_config:
-  # "Salon Desk" is a working name: needs the owner's product name.
-  display_name: Salon Desk
+  # The product name, decided by the owner.
+  display_name: Maqas
   # Shown as the publisher in the installer.
   publisher_display_name: Ahmed Eisa
   # Decide before the first customer install: changing this later makes a
   # different app to Windows, with no upgrade path from the old one.
-  identity_name: SalonDesk.Offline
+  identity_name: Maqas.Desk
   msix_version: 0.1.0.0
   languages: ar
   # No "capabilities" line on purpose. The app needs no internet, no folders

@@ -12,9 +12,9 @@ const _env = {
 
 void main() {
   group('the data folder', () {
-    test('is SalonDesk in the user profile folder, never under AppData', () {
+    test('is Maqas in the user profile folder, never under AppData', () {
       final path = appFolderPath(_env);
-      expect(path, r'C:\Users\sam\SalonDesk');
+      expect(path, r'C:\Users\sam\Maqas');
       expect(
         isInsideAny(path, [_env['LOCALAPPDATA']!, _env['APPDATA']!]),
         isFalse,
@@ -28,7 +28,7 @@ void main() {
           'LOCALAPPDATA': r'Z:\somewhere\else',
           'APPDATA': r'Z:\other',
         }),
-        r'D:\Profiles\ali\SalonDesk',
+        r'D:\Profiles\ali\Maqas',
       );
     });
 
@@ -52,7 +52,7 @@ void main() {
         files.license.path,
         '${folder.path}${Platform.pathSeparator}license.json',
       );
-      expect(folder.path, '${home.path}${Platform.pathSeparator}SalonDesk');
+      expect(folder.path, '${home.path}${Platform.pathSeparator}Maqas');
     });
 
     test('an old folder under LOCALAPPDATA is left alone, and the new folder '
@@ -102,7 +102,7 @@ void main() {
       expect(roots, [
         r'C:\Users\sam\AppData\Local',
         r'C:\Users\sam\AppData\Roaming',
-        r'C:\Users\sam\SalonDesk',
+        r'C:\Users\sam\Maqas',
       ]);
     });
 
@@ -117,7 +117,7 @@ void main() {
     for (final root in [
       r'C:\Users\sam\AppData\Local',
       r'C:\Users\sam\AppData\Roaming',
-      r'C:\Users\sam\SalonDesk',
+      r'C:\Users\sam\Maqas',
     ]) {
       test('$root, its subfolders, any case, any slash are refused', () {
         expect(isInsideAny(root, roots), isTrue);
@@ -140,10 +140,10 @@ void main() {
         r'C:\Users\sam',
         r'C:\Users\sam\AppData',
         r'C:\Users\sam\AppData\LocalLow',
-        r'C:\Users\sam\SalonDesk2',
-        r'C:\Users\sam\SalonDeskBackups',
+        r'C:\Users\sam\Maqas2',
+        r'C:\Users\sam\MaqasBackups',
         r'C:\Users\sam\AppData\Local2',
-        r'C:\Users\sam\SalonDesk\..\Backups',
+        r'C:\Users\sam\Maqas\..\Backups',
       ]) {
         expect(isInsideAny(ok, roots), isFalse, reason: ok);
       }

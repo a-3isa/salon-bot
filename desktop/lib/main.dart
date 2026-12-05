@@ -18,7 +18,7 @@ import 'ui/setup/license_screen.dart';
 import 'ui/start_failed.dart';
 
 /// Name of the Windows mutex that lets only one app window run.
-const _instanceMutexName = r'Local\SalonDesk.SingleInstance';
+const _instanceMutexName = r'Local\Maqas.SingleInstance';
 
 const _errorAlreadyExists = 183;
 const _swRestore = 9;

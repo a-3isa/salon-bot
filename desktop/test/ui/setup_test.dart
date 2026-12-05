@@ -77,7 +77,7 @@ FakeClock _clock() => FakeClock(DateTime.utc(2026, 12, 4, 10));
 const _fakeRoots = [
   r'C:\Users\fake\AppData\Local',
   r'C:\Users\fake\AppData\Roaming',
-  r'C:\Users\fake\SalonDesk',
+  r'C:\Users\fake\Maqas',
 ];
 
 /// What [_start] built.
@@ -805,8 +805,8 @@ void main() {
           ..._fakeRoots,
           r'C:\Users\fake\AppData\Local\Backups',
           r'c:\users\FAKE\appdata\roaming\x\y',
-          'C:/Users/fake/SalonDesk/',
-          r'C:\Users\fake\SalonDesk\..\SalonDesk\nsx',
+          'C:/Users/fake/Maqas/',
+          r'C:\Users\fake\Maqas\..\Maqas\nsx',
         ];
         for (final path in refused) {
           await _type(tester, 'su-folder', path);

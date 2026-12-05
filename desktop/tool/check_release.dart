@@ -16,7 +16,7 @@ const throwawayPublicKey = '1gKL03gTggKoGoMc9un00S0lUploIT5uTwCZ2sk1Dms=';
 
 /// The names msix_config must carry. A value is the placeholder text that
 /// still blocks a release; null means the owner decided the name (the
-/// product name "Salon Desk" and its identity SalonDesk.Offline), so it only
+/// product name "Maqas" and its identity Maqas.Desk), so it only
 /// has to be there.
 const _placeholders = <String, String?>{
   'display_name': null,
@@ -45,8 +45,8 @@ Map<String, String> msixFields(String pubspec) {
 }
 
 /// A YAML scalar as plain text: matching single or double quotes are taken
-/// off, and a trailing `# comment` is dropped, so `"Salon Desk" # x` and
-/// `Salon Desk` are the same value.
+/// off, and a trailing `# comment` is dropped, so `"Maqas" # x` and
+/// `Maqas` are the same value.
 String yamlValue(String raw) {
   final v = raw.trim();
   if (v.isEmpty) return '';
