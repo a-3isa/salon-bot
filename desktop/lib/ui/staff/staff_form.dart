@@ -71,8 +71,14 @@ class _StaffFormState extends ConsumerState<StaffForm> {
   bool _busy = false;
   String? _error;
 
+  /// A NEW barber on a fixed monthly salary instead of a percentage. A worker
+  /// is always on a salary. Changing a saved barber's pay is done on the pay
+  /// setup screen, not here.
+  bool _barberSalary = false;
+
   bool get _worker => widget.kind == 'worker';
   bool get _editing => widget.staff != null;
+  bool get _salaryPay => _worker || (!_editing && _barberSalary);
 
   @override
   void initState() {
@@ -125,7 +131,7 @@ class _StaffFormState extends ConsumerState<StaffForm> {
     if (name.length < 2) return _fail(S.sfNeedName);
     int? pct;
     int? salary;
-    if (_worker) {
+    if (_salaryPay) {
       salary = parsePounds(_salary.text);
       if (salary == null) return _fail(S.sfBadSalary);
     } else if (!_editing) {
@@ -165,7 +171,7 @@ class _StaffFormState extends ConsumerState<StaffForm> {
           role: role,
           workHours: hours,
           weeklyOff: weekly,
-          rule: _worker ? SalaryRule(salary!) : PercentRule(pct!),
+          rule: _salaryPay ? SalaryRule(salary!) : PercentRule(pct!),
         );
       } else {
         await repo.update(
@@ -275,13 +281,33 @@ class _StaffFormState extends ConsumerState<StaffForm> {
               ),
             ] else if (!_editing) ...[
               gap(),
-              Field(
-                key: const ValueKey('sf-pct'),
-                label: S.sfPct,
-                controller: _pct,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => setState(() => _error = null),
+              SignSelect<bool>(
+                key: const ValueKey('sf-paykind'),
+                label: S.sfPayKind,
+                value: _barberSalary,
+                items: [(false, S.psPercent), (true, S.psSalary)],
+                onChanged: (v) => setState(() {
+                  _barberSalary = v;
+                  _error = null;
+                }),
               ),
+              gap(),
+              if (_barberSalary)
+                Field(
+                  key: const ValueKey('sf-salary'),
+                  label: S.sfSalary,
+                  controller: _salary,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() => _error = null),
+                )
+              else
+                Field(
+                  key: const ValueKey('sf-pct'),
+                  label: S.sfPct,
+                  controller: _pct,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() => _error = null),
+                ),
             ],
             gap(),
             SignSelect<int>(

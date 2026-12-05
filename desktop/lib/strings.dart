@@ -376,6 +376,7 @@ abstract final class S {
   static const sfHours = 'ساعات الشغل';
   static const sfSalary = 'المرتب';
   static const sfPct = 'نسبته %';
+  static const sfPayKind = 'بيتحاسب إزاي';
   static const sfWeekly = 'يوم الإجازة';
   static const sfRemove = 'شيله من الفريق';
   static const sfBarberRole = 'حلاق';

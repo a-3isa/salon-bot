@@ -316,6 +316,47 @@ void main() {
     await _flushToast(tester);
   });
 
+  testWidgets('a new barber can be put on a fixed salary instead of a '
+      'percentage', (tester) async {
+    final (h, s) = await _start(tester);
+    await _openTeam(tester);
+
+    await _tap(tester, _key('staff-new'));
+    await _password(tester, testPassword);
+    // Percentage is the default: its box is there, the salary box is not.
+    expect(_key('sf-pct'), findsOneWidget);
+    expect(_key('sf-salary'), findsNothing);
+    await _type(tester, 'sf-name', 'كريم');
+    await _tap(
+      tester,
+      find.descendant(
+        of: _key('sf-paykind'),
+        matching: find.byType(DropdownButton<bool>),
+      ),
+    );
+    await _tap(tester, find.text(S.psSalary).last);
+    expect(_key('sf-pct'), findsNothing);
+    expect(_key('sf-salary'), findsOneWidget);
+    await _type(tester, 'sf-salary', '-5');
+    await _tap(tester, _key('sf-save'));
+    expect(find.text(S.sfBadSalary), findsOneWidget);
+    await _type(tester, 'sf-salary', '4000');
+    await _tap(tester, _key('sf-save'));
+    expect(_key('staff-form'), findsNothing);
+    final karim = await s.run(
+      tester,
+      () => (h.db.select(
+        h.db.staff,
+      )..where((t) => t.name.equals('كريم'))).getSingle(),
+    );
+    expect(karim.kind, 'barber');
+    expect(
+      await s.run(tester, () => s.staff.ruleOn(karim.id, _today)),
+      SalaryRule(400000),
+    );
+    await _flushToast(tester);
+  });
+
   testWidgets('add, edit and remove ask for the password and say why a '
       'removal is refused', (tester) async {
     final (h, s) = await _start(tester);
