@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show OrderingTerm, CustomExpression;
+import 'package:drift/drift.dart'
+    show OrderingTerm, CustomExpression, BooleanExpressionOperators;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salon_desk/core/clock.dart';
 import 'package:salon_desk/core/payout.dart';
@@ -634,16 +635,17 @@ void main() {
     expect(await rowCount(db, 'payments'), 2);
   });
 
-  test('cancelling a cut in a discounted sale refunds old total minus new '
-      'total and never goes below 0', () async {
+  test('cancelling a cut in a discounted sale splits the discount and '
+      'refunds old total minus new total', () async {
     final paid = await pay([
       service(cutService, 10000),
       service(shaveService, 10000),
     ], discount: 5000);
     await ok(repo.cancel(await cutIdOf(paid), reason: 'one less'));
-    // subtotal 10000, discount 5000: total 15000 becomes 5000.
-    expect((await saleOf(paid.saleId)).total, 5000);
-    expect((await payments(paid.saleId)).last.amount, -10000);
+    // Half the discount goes with the cancelled line: the line left costs
+    // 10000 - 2500, not 10000 - 5000. Total 15000 becomes 7500.
+    expect((await saleOf(paid.saleId)).total, 7500);
+    expect((await payments(paid.saleId)).last.amount, -7500);
 
     final big = await pay([
       service(cutService, 10000),
@@ -651,15 +653,15 @@ void main() {
     ], discount: 15000);
     expect((await saleOf(big.saleId)).total, 5000);
     await ok(repo.cancel(await cutIdOf(big), reason: 'one less'));
-    // The discount cannot exceed what is left, so the total is 0, not below.
+    // 15000 of discount, half of it stays with the line that is left.
     final s = await saleOf(big.saleId);
-    expect(s.total, 0);
+    expect(s.total, 2500);
     expect(s.discount, 15000, reason: 'the agreed discount is kept');
-    expect((await payments(big.saleId)).last.amount, -5000);
+    expect((await payments(big.saleId)).last.amount, -2500);
     final net = (await payments(
       big.saleId,
     )).fold<int>(0, (a, p) => a + p.amount);
-    expect(net, 0);
+    expect(net, 2500);
   });
 
   test(
@@ -1050,8 +1052,279 @@ void main() {
       expect(await names(const CutFilter(edited: true)), ['A']);
       expect(await names(const CutFilter(edited: false)), ['B']);
       expect(
-        [for (final r in await repo.list(const CutFilter(), CutSort.customer)) r.id],
+        [
+          for (final r in await repo.list(const CutFilter(), CutSort.customer))
+            r.id,
+        ],
         [for (final r in await list(const CutFilter(), CutSort.customer)) r.id],
+      );
+    });
+  });
+
+  group('D1: a cancelled line takes its part of the discount with it', () {
+    Future<int> net(String saleId) async =>
+        (await payments(saleId)).fold<int>(0, (a, p) => a + p.amount);
+
+    test('two 100 cuts, discount 50, cancel one: the rest costs 75 and 75 '
+        'comes back', () async {
+      final paid = await pay([
+        service(cutService, 10000),
+        service(shaveService, 10000),
+      ], discount: 5000);
+      final id = await cutIdOf(paid);
+      final keptShare =
+          (await (db.select(db.cuts)..where(
+                    (c) => c.saleId.equals(paid.saleId) & c.id.equals(id).not(),
+                  ))
+                  .get())
+              .single
+              .share;
+      await ok(repo.cancel(id, reason: 'one less'));
+      final s = await saleOf(paid.saleId);
+      expect(s.total, 7500);
+      expect(await net(paid.saleId), 7500);
+      expect((await payments(paid.saleId)).last.amount, -7500);
+      // The receipt shows the discount of the line that is left.
+      final r = await sales.receipt(paid.receiptId);
+      expect([r.total, r.discount, r.owed], [7500, 2500, 0]);
+      // The barber's share is on the price before discount and not touched.
+      final kept =
+          await (db.select(db.cuts)..where(
+                (c) => c.saleId.equals(paid.saleId) & c.id.equals(id).not(),
+              ))
+              .get();
+      expect(kept.single.share, keptShare);
+      expect(kept.single.price, 10000);
+    });
+
+    test(
+      '3 lines, discount 100: nothing is lost or invented on odd sums',
+      () async {
+        final a = service(cutService, 10000);
+        final paid = await pay([
+          a,
+          service(shaveService, 10000),
+          service(cutService, 10000),
+        ], discount: 10000);
+        final saleId = paid.saleId;
+        final ids = [
+          for (final c
+              in await (db.select(db.cuts)
+                    ..where((c) => c.saleId.equals(saleId))
+                    ..orderBy([
+                      (c) => OrderingTerm.asc(
+                        const CustomExpression<int>('rowid'),
+                      ),
+                    ]))
+                  .get())
+            c.id,
+        ];
+        expect((await saleOf(saleId)).total, 20000);
+        final totals = <int>[];
+        for (final id in ids) {
+          await ok(repo.cancel(id, reason: 'cancel one'));
+          totals.add((await saleOf(saleId)).total);
+        }
+        // 100 off three lines of 100: two left cost 200 - 66.66, one costs
+        // 100 - 33.33 (rounded down in piastres), none costs nothing.
+        expect(totals, [13334, 6667, 0]);
+        // Every piastre that was paid came back, no more and no less.
+        expect(await net(saleId), 0);
+        final refunds = [
+          for (final p in (await payments(saleId)).skip(1)) p.amount,
+        ];
+        expect(refunds, [-6666, -6667, -6667]);
+        expect(refunds.fold<int>(0, (a, b) => a + b), -20000);
+      },
+    );
+
+    test(
+      'cancelling two of three leaves the same total in any order',
+      () async {
+        Future<int> afterOrder(List<int> order) async {
+          final paid = await pay([
+            service(cutService, 10000),
+            service(shaveService, 15000),
+            service(cutService, 20000),
+          ], discount: 9999);
+          final prices = [10000, 15000, 20000];
+          for (final i in order) {
+            await ok(
+              repo.cancel(
+                await cutIdOf(paid, price: prices[i]),
+                reason: 'not wanted',
+              ),
+            );
+          }
+          final s = await saleOf(paid.saleId);
+          expect(await net(paid.saleId), s.total);
+          return s.total;
+        }
+
+        final a = await afterOrder([0, 1]);
+        final b = await afterOrder([1, 0]);
+        expect(a, b);
+        // Only the 200 line is left: 200 - floor(99.99 * 200 / 450).
+        expect(a, 20000 - (9999 * 20000) ~/ 45000);
+      },
+    );
+
+    test(
+      'a price edit after a cancel works from the lines that are left',
+      () async {
+        final paid = await pay([
+          service(cutService, 10000),
+          service(shaveService, 10000),
+        ], discount: 5000);
+        await ok(
+          repo.cancel(await cutIdOf(paid, price: 10000), reason: 'one less'),
+        );
+        expect((await saleOf(paid.saleId)).total, 7500);
+        final left =
+            await (db.select(db.cuts)..where(
+                  (c) =>
+                      c.saleId.equals(paid.saleId) & c.status.equals('saved'),
+                ))
+                .getSingle();
+        await ok(
+          repo.edit(
+            left.id,
+            ed(price: 12000, serviceId: left.serviceId, staffId: left.staffId),
+            reason: 'raised',
+            settled: true,
+            newReceipt: false,
+          ),
+        );
+        // The cancelled line still counts for the split: 12000 + 10000 = 22000
+        // in all, 12000 of it is active.
+        final expected = 12000 - (5000 * 12000) ~/ 22000;
+        final s = await saleOf(paid.saleId);
+        expect(s.total, expected);
+        expect(await net(paid.saleId), expected);
+        final preview = await repo.preview(
+          left.id,
+          ed(price: 9000, serviceId: left.serviceId, staffId: left.staffId),
+        );
+        expect(preview.totalDiff, (9000 - (5000 * 9000) ~/ 19000) - expected);
+      },
+    );
+
+    test('a refund never exceeds what was really paid', () async {
+      for (final discount in [0, 1, 3333, 5000, 19999, 20000]) {
+        final paid = await pay([
+          service(cutService, 10000),
+          service(shaveService, 10000),
+        ], discount: discount);
+        final saleId = paid.saleId;
+        var last = await net(saleId);
+        expect(last, 20000 - discount);
+        for (var n = 0; n < 2; n++) {
+          final id =
+              (await (db.select(db.cuts)..where(
+                        (c) =>
+                            c.saleId.equals(saleId) & c.status.equals('saved'),
+                      ))
+                      .get())
+                  .first
+                  .id;
+          await ok(repo.cancel(id, reason: 'not wanted'));
+          final now = await net(saleId);
+          expect(now, greaterThanOrEqualTo(0), reason: '$discount');
+          expect(now, lessThanOrEqualTo(last), reason: '$discount');
+          expect(now, (await saleOf(saleId)).total, reason: '$discount');
+          last = now;
+        }
+        expect(last, 0, reason: '$discount');
+      }
+    });
+
+    test('a sale with no cancelled line behaves as before', () async {
+      final paid = await pay([service(cutService, 10000)], discount: 3000);
+      final id = await cutIdOf(paid);
+      await ok(
+        repo.edit(
+          id,
+          ed(price: 2000),
+          reason: 'went down',
+          settled: true,
+          newReceipt: false,
+        ),
+      );
+      final s = await saleOf(paid.saleId);
+      expect([s.total, s.discount], [0, 3000]);
+    });
+
+    test('refunding a product takes its part of the discount too', () async {
+      final paid = await pay([
+        service(cutService, 10000),
+        CartItem(
+          kind: 'product',
+          refId: product,
+          name: 'shampoo',
+          price: 10000,
+        ),
+      ], discount: 4000);
+      final item = await (db.select(
+        db.saleItems,
+      )..where((i) => i.kind.equals('product'))).getSingle();
+      await ok(repo.refundProduct(item.id, reason: 'bad bottle'));
+      // 4000 of discount over 20000: the cut that is left keeps 2000.
+      expect((await saleOf(paid.saleId)).total, 8000);
+      expect(await net(paid.saleId), 8000);
+    });
+  });
+
+  group('D2: totals show both before and after the discount', () {
+    test('a discounted sale: before, after, shares untouched', () async {
+      await pay([
+        service(cutService, 10000),
+        service(shaveService, 10000),
+      ], discount: 5000);
+      final t = await repo.totals(const CutFilter());
+      expect(t.count, 2);
+      expect(t.income, 20000);
+      expect(t.incomeNet, 15000);
+      // The barbers' shares use the price before discount.
+      expect(t.salon, 20000 - t.shares);
+      expect(t.salonNet, 15000 - t.shares);
+    });
+
+    test('odd sums: the parts add up to exactly the sale discount', () async {
+      final paid = await pay([
+        service(cutService, 10000),
+        service(shaveService, 10000),
+        service(cutService, 10000),
+      ], discount: 10000);
+      final t = await repo.totals(const CutFilter());
+      expect(t.incomeNet, (await saleOf(paid.saleId)).total);
+      expect(t.income - t.incomeNet, 10000);
+    });
+
+    test(
+      'a cancelled cut leaves the totals with its part of the discount',
+      () async {
+        final paid = await pay([
+          service(cutService, 10000),
+          service(shaveService, 10000),
+        ], discount: 5000);
+        await ok(repo.cancel(await cutIdOf(paid), reason: 'one less'));
+        final t = await repo.totals(const CutFilter());
+        expect(t.count, 1);
+        expect(t.income, 10000);
+        // Same as what the sale really costs now.
+        expect(t.incomeNet, (await saleOf(paid.saleId)).total);
+        expect(t.incomeNet, 7500);
+        final rows = await list();
+        expect(rows.map((r) => r.discount).toList()..sort(), [0, 2500]);
+      },
+    );
+
+    test('with no discount both totals are the same', () async {
+      await pay([service(cutService, 12000)]);
+      final t = await repo.totals(const CutFilter());
+      expect(
+        [t.income, t.incomeNet, t.salon, t.salonNet],
+        [12000, 12000, 12000 - t.shares, 12000 - t.shares],
       );
     });
   });

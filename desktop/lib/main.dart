@@ -5,13 +5,15 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'backup/backup_service.dart' show dbKeyName;
+import 'backup/backup_service.dart' show BackupService, dbKeyName;
+import 'core/clock.dart' show SystemClock;
 import 'core/app_paths.dart';
 import 'data/settings_repo.dart';
-import 'db/app_db.dart';
 import 'db/key_store.dart';
+import 'db/open_db.dart';
 import 'security/license.dart';
 import 'ui/app.dart';
+import 'ui/settings/backup_file_picker.dart';
 import 'ui/setup/license_screen.dart';
 import 'ui/start_failed.dart';
 
@@ -154,7 +156,20 @@ Future<void> main() async {
       licenseFile: AppFiles(folder).license,
       machineId: pc,
       openApp: (license) => _openApp(folder, license, pc),
-      failed: (e) => StartFailed(error: e),
+      failed: (e, license) => StartFailed(
+        error: e,
+        // When the database will not open, a backup can still be restored.
+        restore: StartRestore(
+          service: BackupService.withoutDatabase(
+            liveFile: AppFiles(folder).database,
+            tenantId: license.tenantId,
+            keys: DpapiKeyStore(folder),
+            clock: const SystemClock(),
+          ),
+          pick: pickBackupFile,
+          exit: () => exit(0),
+        ),
+      ),
     ),
   );
 }
@@ -165,7 +180,8 @@ Future<void> main() async {
 Future<Widget> _openApp(Directory folder, License license, String pc) async {
   final keys = DpapiKeyStore(folder);
   final key = await keys.readOrCreate(dbKeyName);
-  final db = await AppDb.open(
+  // A file from an older schema is copied aside first: opening migrates it.
+  final db = await openSalonDb(
     AppFiles(folder).database,
     key,
     tenantId: license.tenantId,

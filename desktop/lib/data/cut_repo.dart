@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../core/clock.dart';
 import '../core/payout.dart';
+import '../core/sale_math.dart';
 import '../db/app_db.dart' hide PayRule;
 import 'customer_repo.dart';
 import 'sale_repo.dart';
@@ -66,6 +67,7 @@ class CutRow {
     required this.receiptNumber,
     required this.status,
     required this.edited,
+    this.discount = 0,
   });
 
   final String id, saleId, saleItemId;
@@ -82,6 +84,10 @@ class CutRow {
   /// Price before discount, and the barber's share of it (piastres).
   final int price, share;
 
+  /// This cut's part of the sale's discount (by price, rounded down). The
+  /// price after discount is `price - discount`. The share does not use it.
+  final int discount;
+
   /// How the sale is paid now (after any method change).
   final String method;
 
@@ -95,16 +101,19 @@ class CutRow {
 
 /// Totals of the cuts that match a filter. Cancelled cuts are never counted.
 /// [income] adds the cut prices before discount, [shares] the barbers'
-/// shares, and [salon] is the difference.
+/// shares, and [salon] is the difference. [incomeNet] and [salonNet] are the
+/// same after each cut's part of the discount (the shares stay as they are).
 class CutTotals {
   const CutTotals({
     required this.count,
     required this.income,
     required this.shares,
     required this.salon,
+    this.incomeNet = 0,
+    this.salonNet = 0,
   });
 
-  final int count, income, shares, salon;
+  final int count, income, shares, salon, incomeNet, salonNet;
 }
 
 /// The new values of a cut. Every field is given, so a field the user did
@@ -236,18 +245,21 @@ class CutRepo {
   /// says. A Future: it reads the database.
   Future<CutTotals> totals(CutFilter filter) async {
     final rows = await _load(filter, CutSort.date, true);
-    var count = 0, income = 0, shares = 0;
+    var count = 0, income = 0, shares = 0, discount = 0;
     for (final r in rows) {
       if (r.status == 'cancelled') continue;
       count++;
       income += r.price;
       shares += r.share;
+      discount += r.discount;
     }
     return CutTotals(
       count: count,
       income: income,
       shares: shares,
       salon: income - shares,
+      incomeNet: income - discount,
+      salonNet: income - discount - shares,
     );
   }
 
@@ -383,9 +395,9 @@ class CutRepo {
   });
 
   /// Cancels a cut. The row stays (status `cancelled`) and its history keeps
-  /// the old values. The sale total goes down by the cut's price (the
-  /// discount can only shrink to what is left, so the total never goes below
-  /// 0) and the drop is paid back as a refund row dated today in the sale's
+  /// the old values. The sale total goes down by the cut's price minus its
+  /// part of the discount (split by price, so the total never goes below 0)
+  /// and the drop is paid back as a refund row dated today in the sale's
   /// current method.
   Future<EditResult> cancel(String id, {required String reason}) =>
       _db.transaction<EditResult>(() async {
@@ -420,7 +432,7 @@ class CutRepo {
           .get();
 
   /// Takes a sold product back: 1 returns to stock, the sale loses the line
-  /// (its total drops, with the discount capped as in [cancel]) and the drop
+  /// (its total drops, with the discount split as in [cancel]) and the drop
   /// is paid back as a refund row dated today. The line is switched off, so a
   /// second refund of the same item is [NotEdited].
   Future<EditResult> refundProduct(
@@ -496,6 +508,8 @@ class CutRepo {
     }
     bySale.forEach((k, v) => methods[k] = _currentMethod(v));
 
+    final lineDiscount = await _lineDiscounts();
+
     final needle = f.search?.trim().toLowerCase();
     final rows = <CutRow>[];
     for (final r in found) {
@@ -530,6 +544,7 @@ class CutRepo {
           receiptNumber: numbers.isEmpty ? '' : numbers.last,
           status: cut.status,
           edited: cut.edited,
+          discount: lineDiscount[cut.saleItemId] ?? 0,
         ),
       );
     }
@@ -636,7 +651,11 @@ class CutRepo {
         : cut.share;
 
     final subtotal = await _subtotal(sale.id) - item.price + e.price;
-    final applied = sale.discount < subtotal ? sale.discount : subtotal;
+    final applied = discountOnActive(
+      discount: sale.discount,
+      active: subtotal,
+      all: await _allSubtotal(sale.id) - item.price + e.price,
+    );
 
     var newAt = cut.at;
     if (cut.date != e.date || oldMinute != e.minuteOfDay) {
@@ -754,15 +773,19 @@ class CutRepo {
   );
 
   /// Switches the sale line off and lowers the sale total. The agreed
-  /// discount stays on the sale; the part that applies is capped to what is
-  /// left. Returns the amount to pay back: old total minus new total, but
+  /// discount stays on the sale; the line takes its part of it along (the
+  /// discount is split by line price, see [discountOnActive]). Returns the amount to pay back: old total minus new total, but
   /// never more than what was really paid beyond the new total.
   Future<int> _removeLine(Sale sale, SaleItem item) async {
     await (_db.update(_db.saleItems)..where((i) => i.id.equals(item.id))).write(
       const SaleItemsCompanion(active: Value(false)),
     );
     final subtotal = await _subtotal(sale.id);
-    final applied = sale.discount < subtotal ? sale.discount : subtotal;
+    final applied = discountOnActive(
+      discount: sale.discount,
+      active: subtotal,
+      all: await _allSubtotal(sale.id),
+    );
     final total = subtotal - applied;
     await _writeSale(sale.id, total: total);
     final paid = _sum(await _payments(sale.id));
@@ -826,6 +849,51 @@ class CutRepo {
     final items = await (_db.select(
       _db.saleItems,
     )..where((i) => i.saleId.equals(saleId) & i.active.equals(true))).get();
+    return items.fold<int>(0, (a, i) => a + i.price);
+  }
+
+  /// The part of the sale discount each line carries, by sale item id.
+  /// A sale's discount that applies now (see [discountOnActive]) is handed
+  /// out over its lines that are left, by price, with the rounding spread so
+  /// the parts add up to exactly that discount. Cancelled lines carry 0.
+  Future<Map<String, int>> _lineDiscounts() async {
+    final discounts = <String, int>{
+      for (final s in await _db.select(_db.sales).get()) s.id: s.discount,
+    };
+    final bySale = <String, List<SaleItem>>{};
+    for (final i
+        in await (_db.select(_db.saleItems)..orderBy([
+              (i) => OrderingTerm.asc(const CustomExpression<int>('rowid')),
+            ]))
+            .get()) {
+      (bySale[i.saleId] ??= []).add(i);
+    }
+    final out = <String, int>{};
+    bySale.forEach((saleId, items) {
+      final all = items.fold<int>(0, (a, i) => a + i.price);
+      final active = items.where((i) => i.active).toList();
+      final left = active.fold<int>(0, (a, i) => a + i.price);
+      final applied = discountOnActive(
+        discount: discounts[saleId] ?? 0,
+        active: left,
+        all: all,
+      );
+      var before = 0, prefix = 0;
+      for (final i in active) {
+        prefix += i.price;
+        final upTo = left <= 0 ? 0 : applied * prefix ~/ left;
+        out[i.id] = upTo - before;
+        before = upTo;
+      }
+    });
+    return out;
+  }
+
+  /// Every line of the sale before discount, cancelled ones too.
+  Future<int> _allSubtotal(String saleId) async {
+    final items = await (_db.select(
+      _db.saleItems,
+    )..where((i) => i.saleId.equals(saleId))).get();
     return items.fold<int>(0, (a, i) => a + i.price);
   }
 

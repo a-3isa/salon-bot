@@ -181,6 +181,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final length = int.tryParse(latinDigits(_length.text.trim()));
     if (length == null || length < 1) return _fail(S.seBadLength);
     final hours = _typedHours()!;
+    if (hoursPastNextDay(hours, _dayStart)) {
+      return _fail(S.seHoursTooLate(hmText(_dayStart)));
+    }
     if (_windowCount < 1) return _fail(S.seNoWindow);
     final days = int.tryParse(latinDigits(_days.text.trim()));
     if (days == null || days < 1 || days > 60) return _fail(S.seBadDays);

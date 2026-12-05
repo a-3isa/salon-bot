@@ -246,6 +246,7 @@ File _fakeBackup(Directory dir, String name, int atSeconds) {
 void main() {
   // Two PCs in one test are two AppDb objects on purpose.
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  _restoreWithoutDatabaseTests();
 
   group('recovery code', () {
     test('has 20 characters with no 0, O, 1 or I, and two codes differ', () {
@@ -980,6 +981,82 @@ void main() {
       );
     });
 
+    test('a folder setting that came with the restore is refused when it is '
+        'inside a forbidden folder or gone, never used', () async {
+      final b = await twoPcs();
+      expect(await b.svc.restore(backup, code), RestoreResult.ok);
+      await b.reopen();
+      final filesBefore = a.names(a.backups);
+
+      // A's backup folder is inside what PC B must never write to.
+      final strict = BackupService(
+        db: b.db,
+        keys: b.keys,
+        clock: b.clock,
+        kdf: fastKdf,
+        forbidden: [a.root.path],
+      );
+      final r = await strict.backupNow();
+      expect(r.outcome, BackupOutcome.folderNotAllowed);
+      expect(a.names(a.backups), filesBefore);
+      expect(strict.lastGood, isNull);
+
+      // The stick is not there any more.
+      final s = await SettingsRepo(b.db).load();
+      s.backupFolder = '${b.root.path}/gone';
+      await SettingsRepo(b.db).save(s);
+      expect((await strict.backupNow()).outcome, BackupOutcome.folderMissing);
+      expect(Directory('${b.root.path}/gone').existsSync(), isFalse);
+    });
+
+    test('the receipt counter never goes backwards when an older backup '
+        'is restored', () async {
+      // PC B sold 5 times after A's backup (which holds 3 sales).
+      final b = await twoPcs(bSales: 5);
+      expect(await readSetting(b.db, 'receiptCounter'), '5');
+      expect(await b.svc.restore(backup, code), RestoreResult.ok);
+      await b.reopen();
+      // The backup had 3 receipts, the live data had issued 5: it stays 5.
+      expect(await readSetting(b.db, 'receiptCounter'), '5');
+      expect((await b.rows())['sales']!.length, 3);
+      // The restored data has A's barber and service.
+      b
+        ..barber = a.barber
+        ..service = a.service;
+      await b.pay('after the restore');
+      final numbers = (await b.db.select(b.db.receipts).get())
+          .map((r) => r.number)
+          .toList();
+      expect(numbers, isNot(contains('0004')));
+      expect(numbers, contains('0006'));
+      // No number is issued twice.
+      expect(numbers.toSet().length, numbers.length);
+    });
+
+    test(
+      'a restored counter that is higher than the live one is kept',
+      () async {
+        final b = await twoPcs(bSales: 1);
+        expect(await b.svc.restore(backup, code), RestoreResult.ok);
+        await b.reopen();
+        expect(await readSetting(b.db, 'receiptCounter'), '3');
+      },
+    );
+
+    test('the date of a backup is read from its header', () async {
+      final e = await _Env.create(now: DateTime.utc(2026, 12, 4, 10, 30, 15));
+      addTearDown(e.dispose);
+      await e.seed(sales: 1);
+      final r = await e.svc.backupNow();
+      expect(
+        await e.svc.backupDate(r.file!),
+        DateTime.utc(2026, 12, 4, 10, 30, 15),
+      );
+      final junk = File('${e.root.path}/junk.sbk')..writeAsBytesSync([1, 2, 3]);
+      expect(await e.svc.backupDate(junk), isNull);
+      expect(await e.svc.backupDate(File('${e.root.path}/none.sbk')), isNull);
+    });
+
     test('a wrong code, a cut-off file, or a newer schema is refused and '
         'current data stays untouched', () async {
       final b = await twoPcs();
@@ -1384,6 +1461,199 @@ void main() {
       final work = Directory('${b.app.path}/backup-work');
       expect(!work.existsSync() || work.listSync().isEmpty, isTrue);
     });
+  });
+}
+
+/// A key store whose database key cannot be read until a new one is written
+/// (a PC whose Windows user or password changed).
+class _UnreadableKeys extends MemoryKeyStore {
+  bool broken = true;
+
+  @override
+  Future<Uint8List> readOrCreate(String name, {bool mayCreate = true}) async {
+    if (broken && name == 'db') throw KeyUnreadable(name, 'cannot unlock');
+    return super.readOrCreate(name, mayCreate: mayCreate);
+  }
+
+  @override
+  Future<void> write(String name, Uint8List key) async {
+    if (name == 'db') broken = false;
+    return super.write(name, key);
+  }
+}
+
+void _restoreWithoutDatabaseTests() {
+  group('restore when the database will not open', () {
+    late _Env a;
+    late File backup;
+    late Map<String, List<Map<String, Object?>>> rowsOfA;
+    late Directory root;
+    late File live;
+
+    setUp(() async {
+      a = await _Env.create(keySeed: 1);
+      await a.seed(sales: 3);
+      backup = (await a.svc.backupNow()).file!;
+      rowsOfA = await a.rows();
+      // The salon's own file on the "new PC": made with a key the PC no
+      // longer has.
+      root = Directory.systemTemp.createTempSync('salon_bk_nodb');
+      live = File('${root.path}/salon.db');
+      final old = await AppDb.open(live, testKey(9), tenantId: 'salon-1');
+      await writeSetting(old, 'name', 'الملف القديم');
+      await old.close();
+    });
+
+    tearDown(() async {
+      await a.dispose();
+      root.deleteSync(recursive: true);
+    });
+
+    BackupService svcFor(MemoryKeyStore keys, {String tenant = 'salon-1'}) =>
+        BackupService.withoutDatabase(
+          liveFile: live,
+          tenantId: tenant,
+          keys: keys,
+          clock: a.clock,
+          kdf: fastKdf,
+        );
+
+    List<String> asideCopies() => root
+        .listSync()
+        .map((e) => e.path.split(RegExp(r'[\\/]')).last)
+        .where((n) => n.startsWith('salon.db.replaced-'))
+        .toList();
+
+    Future<String> nameAt(File f, Uint8List key) async {
+      final c = raw.sqlite3.open(f.path, mode: raw.OpenMode.readOnly);
+      try {
+        AppDb.applyKey(c, key);
+        return c
+                .select("SELECT value FROM settings WHERE key = 'name'")
+                .first['value']
+            as String;
+      } finally {
+        c.close();
+      }
+    }
+
+    test('a key that does not fit: the backup comes in, the app opens with '
+        'its rows, the old file is set aside and kept', () async {
+      final keys = MemoryKeyStore();
+      await keys.write('db', testKey(2)); // not the key of the old file
+      final oldBytes = live.readAsBytesSync();
+      await expectLater(
+        AppDb.open(live, testKey(2), tenantId: 'salon-1'),
+        throwsA(isA<WrongKey>()),
+      );
+
+      final r = await svcFor(keys).restore(backup, code);
+      expect(r, RestoreResult.ok);
+
+      // The app starts again: the key of this PC opens the restored file.
+      final db = await AppDb.open(
+        live,
+        await keys.readOrCreate('db', mayCreate: false),
+        tenantId: 'salon-1',
+      );
+      addTearDown(db.close);
+      expect(await a.rows(db), rowsOfA);
+      // The readable key was kept, not replaced.
+      expect(await keys.readOrCreate('db', mayCreate: false), testKey(2));
+      // The old file is still there, byte for byte, under a new name.
+      final aside = asideCopies();
+      expect(aside, hasLength(1));
+      final copy = File('${root.path}/${aside.single}');
+      expect(copy.readAsBytesSync(), oldBytes);
+      expect(await nameAt(copy, testKey(9)), 'الملف القديم');
+      // Daily backups go on with the code that was typed.
+      expect(await svcFor(keys).hasRecoveryKey(), isTrue);
+    });
+
+    test('a PC with no database key gets a new one, saved only after the '
+        'old file was copied aside', () async {
+      final keys = MemoryKeyStore();
+      final order = <String>[];
+      final svc = svcFor(keys)
+        ..debugStep = (step) {
+          if (step == 'swapping') {
+            // By now the copy exists, and the key may already be new.
+            order.add('aside=${asideCopies().length}');
+          }
+        };
+      expect(await svc.restore(backup, code), RestoreResult.ok);
+      expect(order, ['aside=1']);
+      final key = await keys.readOrCreate('db', mayCreate: false);
+      final db = await AppDb.open(live, key, tenantId: 'salon-1');
+      addTearDown(db.close);
+      expect(await a.rows(db), rowsOfA);
+      expect(asideCopies(), hasLength(1));
+    });
+
+    test('a key that cannot be unlocked is replaced by a new one that '
+        'opens the restored file', () async {
+      final keys = _UnreadableKeys();
+      expect(await svcFor(keys).restore(backup, code), RestoreResult.ok);
+      expect(keys.broken, isFalse);
+      final key = await keys.readOrCreate('db', mayCreate: false);
+      final db = await AppDb.open(live, key, tenantId: 'salon-1');
+      addTearDown(db.close);
+      expect(await a.rows(db), rowsOfA);
+    });
+
+    test(
+      'a wrong code, another salon or a damaged file changes nothing',
+      () async {
+        final keys = MemoryKeyStore();
+        final before = live.readAsBytesSync();
+        expect(
+          await svcFor(keys).restore(backup, otherCode),
+          RestoreResult.wrongCode,
+        );
+        expect(
+          await svcFor(keys, tenant: 'salon-X').restore(backup, code),
+          RestoreResult.wrongTenant,
+        );
+        final cut = File('${root.path}/cut.sbk')
+          ..writeAsBytesSync(backup.readAsBytesSync().sublist(0, 200));
+        expect(await svcFor(keys).restore(cut, code), RestoreResult.damaged);
+        expect(live.readAsBytesSync(), before);
+        expect(asideCopies(), isEmpty);
+        await expectLater(
+          keys.readOrCreate('db', mayCreate: false),
+          throwsA(isA<KeyMissing>()),
+        );
+      },
+    );
+
+    test(
+      'a failure before the swap keeps the old file live and the copy',
+      () async {
+        final keys = MemoryKeyStore();
+        await keys.write('db', testKey(2));
+        final before = live.readAsBytesSync();
+        final svc = svcFor(keys)
+          ..debugStep = (step) {
+            if (step == 'swapping') throw StateError('power cut');
+          };
+        expect(
+          await svc.restore(backup, code),
+          RestoreResult.failedRestartNeeded,
+        );
+        expect(live.readAsBytesSync(), before);
+      },
+    );
+
+    test(
+      'the service has no database to back up and says so quietly',
+      () async {
+        final svc = svcFor(MemoryKeyStore());
+        expect((await svc.backupNow()).outcome, BackupOutcome.failed);
+        svc.startDaily();
+        await svc.stop();
+        expect(svc.lastGood, isNull);
+      },
+    );
   });
 }
 

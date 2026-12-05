@@ -148,9 +148,7 @@ final receiptPrinterProvider = Provider<ReceiptPrinter>(
 
 /// Draws a receipt as a picture, or null when that fails. Tests override it.
 final receiptRendererProvider =
-    Provider<Future<Uint8List?> Function(ReceiptData)>(
-      (ref) => safeReceiptPng,
-    );
+    Provider<Future<Uint8List?> Function(ReceiptData)>((ref) => safeReceiptPng);
 
 /// Draws a staff record as a picture, or null when that fails. Tests
 /// override it.
@@ -205,6 +203,7 @@ final backupServiceProvider = Provider<BackupService>((ref) {
     keys: ref.watch(keyStoreProvider),
     clock: ref.watch(clockProvider),
     kdf: ref.watch(backupKdfProvider),
+    forbidden: ref.watch(backupForbiddenRootsProvider),
   );
   ref.onDispose(() => unawaited(service.stop()));
   return service;
@@ -217,4 +216,7 @@ final backupFilePickerProvider = Provider<Future<String?> Function()>(
 );
 
 /// Closes the app (after a restore). Tests override it.
-final appExitProvider = Provider<void Function()>((ref) => () => exit(0));
+final appExitProvider = Provider<void Function()>(
+  (ref) =>
+      () => exit(0),
+);

@@ -6,12 +6,14 @@ import '../../core/money.dart';
 import '../../data/catalog_repo.dart';
 import '../../db/app_db.dart' hide PayRule;
 import '../../db/tables.dart' show newRowId;
+import '../../security/admin_lock.dart';
 import '../../strings.dart';
 import '../money/money_widgets.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../widgets/dialog_frame.dart';
 import '../widgets/field.dart';
+import '../widgets/lock_dialog.dart';
 import '../widgets/sign_button.dart';
 
 /// الخدمات والأسعار: every service with its price and two switches, "يظهر
@@ -20,10 +22,19 @@ import '../widgets/sign_button.dart';
 /// saving turns it on. "خدمة جديدة" adds a service (off until switched on).
 /// The password was asked when the settings page opened.
 class ServicesSection extends ConsumerStatefulWidget {
-  const ServicesSection({super.key, required this.online});
+  const ServicesSection({
+    super.key,
+    required this.online,
+    this.askPassword = true,
+  });
 
   /// The bot switch shows only when this is true.
   final bool online;
+
+  /// False only in first-run setup, before any password exists. Otherwise a
+  /// service box asks the password again before it writes (it may have stood
+  /// open past the idle lock).
+  final bool askPassword;
 
   @override
   ConsumerState<ServicesSection> createState() => _ServicesSectionState();
@@ -99,7 +110,8 @@ class _ServicesSectionState extends ConsumerState<ServicesSection> {
     try {
       await showDialog<bool>(
         context: context,
-        builder: (_) => _ServiceDialog(service: service),
+        builder: (_) =>
+            _ServiceDialog(service: service, askPassword: widget.askPassword),
       );
     } finally {
       _dialog = false;
@@ -340,9 +352,10 @@ class _PriceDialogState extends State<_PriceDialog> {
 /// The new-service box ([service] null) or the change box of one service:
 /// a name and a price.
 class _ServiceDialog extends ConsumerStatefulWidget {
-  const _ServiceDialog({this.service});
+  const _ServiceDialog({this.service, required this.askPassword});
 
   final Service? service;
+  final bool askPassword;
 
   @override
   ConsumerState<_ServiceDialog> createState() => _ServiceDialogState();
@@ -414,6 +427,20 @@ class _ServiceDialogState extends ConsumerState<_ServiceDialog> {
       _error = null;
     });
     try {
+      // The box may have stood open past the idle lock: the password again
+      // before anything is written.
+      final ok =
+          !widget.askPassword ||
+          await askAdmin(
+            context,
+            action: S.actionServiceSave,
+            scope: AdminScope.settings,
+          );
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _busy = false);
+        return;
+      }
       final r = await catalog.saveService(service);
       if (!mounted) return;
       switch (r) {

@@ -253,7 +253,7 @@ void main() {
                 'APP-OPENED ${l.tenantId} ${l.edition}',
                 textDirection: TextDirection.ltr,
               ),
-          failed: (e) =>
+          failed: (e, l) =>
               const Text('APP-FAILED', textDirection: TextDirection.ltr),
         ),
       );
@@ -597,6 +597,9 @@ void main() {
         await _tap(tester, _key('setup-next'));
         expect(find.text(S.seBadHours), findsOneWidget);
         await _type(tester, 'su-open', '12:00');
+        await _type(tester, 'su-close', '7:00');
+        await _tap(tester, _key('setup-next'));
+        expect(find.text(S.seHoursTooLate('6:00')), findsOneWidget);
         await _type(tester, 'su-close', '23:00');
         await _type(tester, 'su-length', '60');
         await _type(tester, 'su-capacity', '2');
@@ -795,9 +798,7 @@ void main() {
       (tester) async {
         final database = AppDb.memory();
         addTearDown(() => tester.runAsync(database.close));
-        await tester.runAsync(
-          () => writeSetupStep(database, SetupStep.backup),
-        );
+        await tester.runAsync(() => writeSetupStep(database, SetupStep.backup));
         final e = await _start(tester, db: database);
         expect(_key('setup-step-backup'), findsOneWidget);
         final refused = [
@@ -810,11 +811,7 @@ void main() {
         for (final path in refused) {
           await _type(tester, 'su-folder', path);
           await _tap(tester, _key('setup-next'));
-          expect(
-            find.text(S.suFolderInsideApp),
-            findsOneWidget,
-            reason: path,
-          );
+          expect(find.text(S.suFolderInsideApp), findsOneWidget, reason: path);
           expect(await _marker(tester, e.db), 'backup', reason: path);
           expect((await _settings(tester, e.db)).backupFolder, '');
         }

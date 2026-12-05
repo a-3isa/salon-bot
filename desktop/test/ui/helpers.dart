@@ -51,6 +51,9 @@ class FakeBackupService implements BackupService {
   @override
   DateTime? get lastGood => last;
 
+  @override
+  BackupOutcome? lastOutcome;
+
   /// Answers of [backupNow], one per call (the last one repeats).
   List<BackupResult> answers = [];
   int backups = 0;
@@ -80,16 +83,31 @@ class FakeBackupService implements BackupService {
     await gate?.future;
     final i = backups - 1 < answers.length ? backups - 1 : answers.length - 1;
     final r = answers.isEmpty ? BackupResult(BackupOutcome.ok) : answers[i];
+    if (r.outcome != BackupOutcome.busy) lastOutcome = r.outcome;
     if (r.ok) last = r.at ?? DateTime.now().toUtc();
     return r;
   }
+
+  @override
+  bool restoring = false;
+
+  /// What [backupDate] answers (null: the file is not a backup).
+  DateTime? dateAnswer = DateTime.utc(2026, 12, 1, 10, 30);
+
+  @override
+  Future<DateTime?> backupDate(File f) async => dateAnswer;
 
   @override
   Future<RestoreResult> restore(File f, String code) async {
     restores++;
     restoredFile = f;
     restoredCode = code;
-    await gate?.future;
+    restoring = true;
+    try {
+      await gate?.future;
+    } finally {
+      restoring = false;
+    }
     return restoreAnswer;
   }
 

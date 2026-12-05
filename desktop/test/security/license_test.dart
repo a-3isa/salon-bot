@@ -273,6 +273,54 @@ void main() {
       },
     );
 
+    test('make_keys refuses a path inside a git work tree', () async {
+      final repo = Directory('${dir.path}${Platform.pathSeparator}repo')
+        ..createSync();
+      Directory('${repo.path}${Platform.pathSeparator}.git').createSync();
+      final deep =
+          '${repo.path}${Platform.pathSeparator}sub'
+          '${Platform.pathSeparator}owner.key';
+      final out = StringBuffer(), err = StringBuffer();
+      expect(await make_keys.makeKeys([deep], out, err), isNot(0));
+      expect(err.toString(), contains('git work tree'));
+      expect(File(deep).existsSync(), isFalse);
+      expect(Directory(File(deep).parent.path).existsSync(), isFalse);
+      expect(out.toString(), isEmpty);
+
+      // A .git file (a worktree or submodule) counts as well.
+      final tree = Directory('${dir.path}${Platform.pathSeparator}wt')
+        ..createSync();
+      File('${tree.path}${Platform.pathSeparator}.git').writeAsStringSync('x');
+      final other = '${tree.path}${Platform.pathSeparator}owner.key';
+      expect(
+        await make_keys.makeKeys([other], StringBuffer(), StringBuffer()),
+        isNot(0),
+      );
+      expect(File(other).existsSync(), isFalse);
+    });
+
+    test('make_keys removes a key file it could not finish writing', () async {
+      final keyFile = '${dir.path}${Platform.pathSeparator}half.key';
+      final out = StringBuffer(), err = StringBuffer();
+      final code = await make_keys.makeKeys(
+        [keyFile],
+        out,
+        err,
+        write: (f, text) {
+          f.writeAsStringSync('par');
+          throw const FileSystemException('disk full');
+        },
+      );
+      expect(code, isNot(0));
+      expect(File(keyFile).existsSync(), isFalse);
+      expect(out.toString(), isNot(contains('Public key')));
+      // A second try works: nothing was left in the way.
+      expect(
+        await make_keys.makeKeys([keyFile], StringBuffer(), StringBuffer()),
+        0,
+      );
+    });
+
     test(
       'make_license usage warns that a new tenant will not open old data',
       () async {

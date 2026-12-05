@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salon_desk/backup/backup_service.dart';
+import 'package:salon_desk/data/settings_repo.dart';
 import 'package:salon_desk/strings.dart';
 import 'package:salon_desk/ui/providers.dart';
 import 'package:salon_desk/ui/settings/backup_panel.dart';
@@ -191,6 +193,43 @@ void main() {
     expect(h.backup.exits, 0);
     await _tap(tester, _key('bk-exit'));
     expect(h.backup.exits, 1);
+  });
+
+  testWidgets('the restore box shows the date of the backup and says what '
+      'is lost', (tester) async {
+    final h = await pumpApp(
+      tester,
+      overrides: [
+        backupFilePickerProvider.overrideWithValue(
+          () async => r'C:\b\salon-1.sbk',
+        ),
+      ],
+    );
+    final at = DateTime.utc(2026, 12, 1, 10, 30);
+    h.backup.dateAnswer = at;
+    await _openSettings(tester);
+    await _tap(tester, _key('bk-restore'));
+    expect(find.text(S.bkRestoreWarn(backupTime(at))), findsOneWidget);
+    expect(find.textContaining(backupTime(at)), findsOneWidget);
+    expect(find.textContaining('المرتبات والسلف'), findsOneWidget);
+    expect(find.textContaining('كلمة سر الأدمن'), findsOneWidget);
+    await _tap(tester, _key('bk-cancel'));
+  });
+
+  testWidgets('a file with no readable header is refused before the box '
+      'opens', (tester) async {
+    final h = await pumpApp(
+      tester,
+      overrides: [
+        backupFilePickerProvider.overrideWithValue(() async => r'C:\b\x.sbk'),
+      ],
+    );
+    h.backup.dateAnswer = null;
+    await _openSettings(tester);
+    await _tap(tester, _key('bk-restore'));
+    expect(_key('restore-dialog'), findsNothing);
+    expect(find.text(S.bkDamaged), findsOneWidget);
+    expect(h.backup.restores, 0);
   });
 
   testWidgets('every refusal of the restore is said in words and the box '
@@ -515,4 +554,106 @@ void main() {
       await _tap(tester, _key('bk-newcode-cancel'));
     });
   }
+
+  group('changing the backup folder', () {
+    Directory? dir;
+
+    Directory made() {
+      final d = Directory.systemTemp.createTempSync('salon_bkfolder');
+      addTearDown(() {
+        if (d.existsSync()) d.deleteSync(recursive: true);
+      });
+      return d;
+    }
+
+    Future<String> savedFolder(WidgetTester tester, AppHarness h) async =>
+        (await tester.runAsync(() => SettingsRepo(h.db).load()))!.backupFolder;
+
+    testWidgets('a new folder is saved after the password at the confirming '
+        'press, and a backup is made at once', (tester) async {
+      dir = made();
+      final h = await pumpApp(
+        tester,
+        overrides: [
+          folderPickerProvider.overrideWithValue(() async => dir!.path),
+          backupForbiddenRootsProvider.overrideWithValue(const []),
+        ],
+      );
+      await _openSettings(tester);
+      expect(find.text(S.bkFolderNone), findsOneWidget);
+      await _tap(tester, _key('bk-folder'));
+      // The settings password was already given; the confirming press asks
+      // again whatever is open.
+      expect(_key('admin-dialog'), findsOneWidget);
+      expect(await savedFolder(tester, h), '');
+      await _password(tester, testPassword);
+      expect(await savedFolder(tester, h), dir!.path);
+      expect(find.text(S.bkFolderNow(dir!.path)), findsOneWidget);
+      expect(h.backup.backups, 1);
+      await _flushToast(tester);
+    });
+
+    testWidgets('a folder inside the app folders is refused with no password '
+        'and nothing saved', (tester) async {
+      dir = made();
+      final inside = Directory('${dir!.path}/in')..createSync();
+      final h = await pumpApp(
+        tester,
+        overrides: [
+          folderPickerProvider.overrideWithValue(() async => inside.path),
+          backupForbiddenRootsProvider.overrideWithValue([dir!.path]),
+        ],
+      );
+      await _openSettings(tester);
+      await _tap(tester, _key('bk-folder'));
+      expect(_key('admin-dialog'), findsNothing);
+      expect(find.text(S.suFolderInsideApp), findsOneWidget);
+      expect(await savedFolder(tester, h), '');
+      expect(h.backup.backups, 0);
+    });
+
+    testWidgets('a folder that is not there is refused (the stick came back '
+        'under another letter)', (tester) async {
+      dir = made();
+      final gone = '${dir!.path}/not-there';
+      final h = await pumpApp(
+        tester,
+        overrides: [
+          folderPickerProvider.overrideWithValue(() async => gone),
+          backupForbiddenRootsProvider.overrideWithValue(const []),
+        ],
+      );
+      await _openSettings(tester);
+      await _tap(tester, _key('bk-folder'));
+      expect(find.text(S.suBadFolder), findsOneWidget);
+      expect(await savedFolder(tester, h), '');
+    });
+
+    testWidgets('cancelling the picker or refusing the password saves '
+        'nothing', (tester) async {
+      dir = made();
+      var cancel = true;
+      final h = await pumpApp(
+        tester,
+        overrides: [
+          folderPickerProvider.overrideWithValue(
+            () async => cancel ? null : dir!.path,
+          ),
+          backupForbiddenRootsProvider.overrideWithValue(const []),
+        ],
+      );
+      await _openSettings(tester);
+      await _tap(tester, _key('bk-folder'));
+      expect(_key('admin-dialog'), findsNothing);
+      expect(await savedFolder(tester, h), '');
+
+      cancel = false;
+      await _tap(tester, _key('bk-folder'));
+      expect(_key('admin-dialog'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settleApp(tester);
+      expect(await savedFolder(tester, h), '');
+      expect(h.backup.backups, 0);
+    });
+  });
 }

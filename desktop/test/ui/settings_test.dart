@@ -14,6 +14,7 @@ import 'package:salon_desk/data/staff_repo.dart';
 import 'package:salon_desk/db/app_db.dart' hide PayRule;
 import 'package:salon_desk/security/admin_lock.dart';
 import 'package:salon_desk/strings.dart';
+import 'package:salon_desk/ui/format.dart';
 import 'package:salon_desk/ui/providers.dart';
 import 'package:salon_desk/ui/theme.dart';
 
@@ -553,6 +554,14 @@ void main() {
     await _tap(tester, _key('set-save'));
     expect(find.text(S.seNoWindow), findsOneWidget);
 
+    // A closing time past the start of the next work day (6:00).
+    await _type(tester, 'set-open', '12:00');
+    await _type(tester, 'set-close', '7:00');
+    await _tap(tester, _key('set-save'));
+    expect(find.text(S.seHoursTooLate('6:00')), findsOneWidget);
+    await _type(tester, 'set-open', '12:00');
+    await _type(tester, 'set-close', '2:00');
+
     // Bad text.
     await _type(tester, 'set-open', 'abc');
     await _tap(tester, _key('set-save'));
@@ -571,6 +580,17 @@ void main() {
     final ok = await _saved(tester, h);
     expect([ok.openMinute, ok.closeMinute], [780, 900]);
     await _flushToast(tester);
+  });
+
+  test('a closing time up to the day start is allowed, past it is not', () {
+    bool late(String close) => hoursPastNextDay(
+      typedHours('12:00', close, '120', dayStart: 360)!,
+      360,
+    );
+    expect(late('6:00'), isFalse);
+    expect(late('6:01'), isTrue);
+    expect(late('23:00'), isFalse);
+    expect(late('2:00'), isFalse);
   });
 
   testWidgets('a missing name, places or days are refused', (tester) async {

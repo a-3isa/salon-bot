@@ -113,7 +113,9 @@ class BookingRepo {
     return row.read(n) ?? 0;
   }
 
-  /// Open and done bookings of every barber from [fromDate] (a work day) on.
+  /// Open bookings of every barber from [fromDate] (a work day) on. A done
+  /// booking is left out: it cannot be cancelled, so it must not hold back a
+  /// change of hours.
   Future<int> countFrom(String fromDate) async {
     final n = _db.bookings.id.count();
     final row =
@@ -121,7 +123,7 @@ class BookingRepo {
               ..addColumns([n])
               ..where(
                 _db.bookings.date.isBiggerOrEqualValue(fromDate) &
-                    _db.bookings.status.isIn(const ['open', 'done']),
+                    _db.bookings.status.equals('open'),
               ))
             .getSingle();
     return row.read(n) ?? 0;

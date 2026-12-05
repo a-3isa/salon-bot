@@ -402,4 +402,20 @@ void main() {
     expect(rows.map((b) => b.window), [0, 2]);
     expect(await SettingsRepo(db).load().then((s) => s.capacity), 3);
   });
+
+  group('countFrom', () {
+    test('counts only open bookings: a done one cannot be cancelled, so it '
+        'must not block a change of hours', () async {
+      final open = (await bookOne(name: 'a') as Booked).booking.id;
+      final done = (await bookOne(name: 'b') as Booked).booking.id;
+      final gone = (await bookOne(name: 'c') as Booked).booking.id;
+      await (db.update(db.bookings)..where((b) => b.id.equals(done))).write(
+        const BookingsCompanion(status: Value('done')),
+      );
+      await repo.cancel(gone);
+      expect(await repo.countFrom(today), 1);
+      await repo.cancel(open);
+      expect(await repo.countFrom(today), 0);
+    });
+  });
 }

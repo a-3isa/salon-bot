@@ -294,9 +294,10 @@ class SaleRepo {
         .lastWhere((p) => p.amount > 0, orElse: () => first)
         .method;
     final settings = await SettingsRepo(_db).load();
-    // The agreed discount may be more than what is left after a refund.
+    // The discount of the lines that are left: what they cost before
+    // discount minus the sale total (a cancelled line took its part of it).
     final linesSum = items.fold<int>(0, (a, i) => a + i.price);
-    final shown = sale.discount < linesSum ? sale.discount : linesSum;
+    final shown = linesSum > sale.total ? linesSum - sale.total : 0;
     return ReceiptData(
       salonName: settings.name,
       logo: settings.logo,
@@ -413,11 +414,25 @@ class SaleRepo {
 /// gives the number back. The one place numbers are made: [SaleRepo.pay] and
 /// the cut edits both use it.
 Future<String> nextReceiptNumber(AppDb db) async {
-  final saved = int.tryParse(await readSetting(db, _counterKey) ?? '');
-  final last = saved ?? await _receiptRows(db);
+  final last = await receiptCounterOf(db);
   final next = last + 1;
   await writeSetting(db, _counterKey, '$next');
   return next.toString().padLeft(4, '0');
+}
+
+/// The last receipt number issued in [db] (the saved counter, or the number
+/// of receipts when no counter was saved yet).
+Future<int> receiptCounterOf(AppDb db) async {
+  final saved = int.tryParse(await readSetting(db, _counterKey) ?? '');
+  return saved ?? await _receiptRows(db);
+}
+
+/// Raises the saved counter of [db] to at least [floor]; never lowers it.
+/// A restore uses it so receipt numbers are not issued twice.
+Future<void> raiseReceiptCounter(AppDb db, int floor) async {
+  if (await receiptCounterOf(db) < floor) {
+    await writeSetting(db, _counterKey, '$floor');
+  }
 }
 
 Future<int> _receiptRows(AppDb db) async {

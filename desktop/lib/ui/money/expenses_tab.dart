@@ -334,7 +334,7 @@ class _ExpenseDialogState extends ConsumerState<ExpenseDialog> {
       );
       if (!ok) {
         if (!mounted) return;
-        return _fail(S.exClosed);
+        return _fail(S.exAddClosed);
       }
       // The expense is saved. A failed print never undoes it.
       var printed = false;

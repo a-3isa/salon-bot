@@ -6,11 +6,13 @@ import '../../core/payout.dart';
 import '../../data/staff_repo.dart';
 import '../../db/app_db.dart' hide PayRule;
 import '../../data/settings_repo.dart';
+import '../../security/admin_lock.dart';
 import '../../strings.dart';
 import '../format.dart';
 import '../providers.dart';
 import '../widgets/dialog_frame.dart';
 import '../widgets/field.dart';
+import '../widgets/lock_dialog.dart';
 import '../widgets/sign_button.dart';
 import '../widgets/sign_select.dart';
 import '../widgets/toast.dart';
@@ -18,24 +20,39 @@ import '../theme.dart';
 
 /// Opens the add form ([staff] null) or the edit form of one person. [kind]
 /// is `barber` or `worker` (a person's own kind when editing). Returns true
-/// when something was saved or the person was removed. The password is asked
-/// by the caller.
+/// when something was saved or the person was removed. The caller asks the
+/// password to open the form, and the form asks it again before it writes
+/// (it may have stood open past the idle lock). First-run setup has no
+/// password yet: it passes [askPassword] false.
 Future<bool> showStaffForm(
   BuildContext context, {
   required String kind,
   StaffData? staff,
+  bool askPassword = true,
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (_) => StaffForm(kind: staff?.kind ?? kind, staff: staff),
+      builder: (_) => StaffForm(
+        kind: staff?.kind ?? kind,
+        staff: staff,
+        askPassword: askPassword,
+      ),
     ) ??
     false;
 
 class StaffForm extends ConsumerStatefulWidget {
-  const StaffForm({super.key, required this.kind, this.staff});
+  const StaffForm({
+    super.key,
+    required this.kind,
+    this.staff,
+    this.askPassword = true,
+  });
 
   final String kind;
   final StaffData? staff;
+
+  /// False only in first-run setup, before any password exists.
+  final bool askPassword;
 
   @override
   ConsumerState<StaffForm> createState() => _StaffFormState();
@@ -127,6 +144,20 @@ class _StaffFormState extends ConsumerState<StaffForm> {
       _error = null;
     });
     try {
+      // The form may have stood open past the idle lock: the password again
+      // before anything is written.
+      final ok =
+          !widget.askPassword ||
+          await askAdmin(
+            context,
+            action: existing == null ? S.actionStaffAdd : S.actionStaffEdit,
+            scope: AdminScope.staff,
+          );
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _busy = false);
+        return;
+      }
       if (existing == null) {
         await repo.add(
           kind: kind,
@@ -166,6 +197,18 @@ class _StaffFormState extends ConsumerState<StaffForm> {
       _error = null;
     });
     try {
+      final ok =
+          !widget.askPassword ||
+          await askAdmin(
+            context,
+            action: S.actionStaffEdit,
+            scope: AdminScope.staff,
+          );
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _busy = false);
+        return;
+      }
       final r = await repo.remove(s.id);
       if (!mounted) return;
       switch (r) {

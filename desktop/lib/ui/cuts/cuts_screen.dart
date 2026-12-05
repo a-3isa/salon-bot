@@ -474,7 +474,7 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontFamily: SignTheme.display,
-              fontSize: 34,
+              fontSize: 28,
               height: 1.1,
               color: t.bt,
             ),
@@ -491,8 +491,18 @@ class _CutsScreenState extends ConsumerState<CutsScreen> {
         children: [
           one(S.ctTotalCuts, 'cuts-total-count', '${_totals.count}'),
           one(S.ctTotalIncome, 'cuts-total-income', money(_totals.income)),
+          one(
+            S.ctTotalIncomeNet,
+            'cuts-total-income-net',
+            money(_totals.incomeNet),
+          ),
           one(S.ctTotalShares, 'cuts-total-shares', money(_totals.shares)),
           one(S.ctTotalSalon, 'cuts-total-salon', money(_totals.salon)),
+          one(
+            S.ctTotalSalonNet,
+            'cuts-total-salon-net',
+            money(_totals.salonNet),
+          ),
         ],
       ),
     );

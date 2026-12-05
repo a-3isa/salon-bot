@@ -62,8 +62,9 @@ class LicenseGate extends StatefulWidget {
   /// Builds the app for a good [License]. An error becomes [failed].
   final Future<Widget> Function(License license) openApp;
 
-  /// What to show when [openApp] fails.
-  final Widget Function(Object error) failed;
+  /// What to show when [openApp] fails, with the license it was opened for
+  /// (its salon is the one a backup must belong to).
+  final Widget Function(Object error, License license) failed;
 
   /// Lets the person choose a license file: its text, null when cancelled.
   final Future<String?> Function() pickText;
@@ -116,7 +117,7 @@ class _LicenseGateState extends State<LicenseGate> {
     } on WrongTenant {
       return '${S.liWrongSalon}\n${S.liWrongSalonHint}';
     } catch (e) {
-      app = widget.failed(e);
+      app = widget.failed(e, license);
     }
     if (!mounted) return null;
     setState(() => _app = app);

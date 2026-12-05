@@ -1,11 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../backup/backup_service.dart' show recoverySavedSettingKey;
-import '../../core/app_paths.dart' show isInsideAny;
+import '../../core/app_paths.dart' show FolderProblem, checkBackupFolder;
 import '../../data/settings_repo.dart';
 import '../../data/setup_state.dart';
 import '../../db/app_db.dart' show StaffData;
@@ -19,6 +17,7 @@ import '../staff/staff_form.dart';
 import '../theme.dart';
 import '../widgets/field.dart';
 import '../widgets/recovery_code_view.dart';
+import '../widgets/restore_dialog.dart';
 import '../widgets/sign_button.dart';
 import '../widgets/sign_select.dart';
 import '../widgets/theme_button.dart';
@@ -334,6 +333,39 @@ class _NameStepState extends ConsumerState<_NameStep> with _StepRunner {
     });
   }
 
+  /// A new PC with a backup: restores it instead of doing the setup. No
+  /// password exists yet, so the confirm is a plain question that names what
+  /// is replaced. A restore that worked asks to start the app again; the
+  /// restored data brings the finished setup with it.
+  Future<void> _restore() async {
+    if (busy) return;
+    final service = ref.read(backupServiceProvider);
+    final pick = ref.read(backupFilePickerProvider);
+    final exit = ref.read(appExitProvider);
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    String? problem;
+    try {
+      problem = await openRestoreBox(
+        context,
+        service: service,
+        pick: pick,
+        exit: exit,
+        gate: RestoreGate.plainConfirm,
+        warning: S.bkRestoreWarnSetup,
+      );
+    } catch (_) {
+      problem = S.bkRestoreFailed;
+    }
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      error = problem;
+    });
+  }
+
   Future<void> _next() async {
     final name = _name.text.trim();
     if (name.isEmpty) return fail(S.seNeedName);
@@ -359,6 +391,27 @@ class _NameStepState extends ConsumerState<_NameStep> with _StepRunner {
       title: S.suNameTitle,
       onNext: _loaded ? _next : null,
       children: [
+        // The first choice on a new PC.
+        Container(
+          color: t.soft,
+          padding: const EdgeInsets.all(14),
+          margin: const EdgeInsets.only(bottom: 16),
+          child: Wrap(
+            spacing: 14,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(S.suRestoreHint, style: boldStyle(t.ink, 17)),
+              SignButton(
+                key: const ValueKey('su-restore'),
+                label: S.suRestore,
+                icon: Icons.restore,
+                kind: SignKind.outline,
+                onPressed: busy ? null : _restore,
+              ),
+            ],
+          ),
+        ),
         Field(
           key: const ValueKey('su-name'),
           label: S.seName,
@@ -540,6 +593,9 @@ class _HoursStepState extends ConsumerState<_HoursStep> with _StepRunner {
     }
     final hours = _hours();
     if (hours == null || hours.length < 1) return fail(S.seBadLength);
+    if (hoursPastNextDay(hours, _dayStart)) {
+      return fail(S.seHoursTooLate(hmText(_dayStart)));
+    }
     if (_windowCount < 1) return fail(S.seNoWindow);
     final capacity = int.tryParse(latinDigits(_capacity.text.trim()));
     if (capacity == null || capacity < 1) return fail(S.seBadCapacity);
@@ -673,7 +729,12 @@ class _StaffStepState extends ConsumerState<_StaffStep> with _StepRunner {
     if (_dialog || busy) return;
     _dialog = true;
     try {
-      await showStaffForm(context, kind: kind, staff: staff);
+      await showStaffForm(
+        context,
+        kind: kind,
+        staff: staff,
+        askPassword: false,
+      );
     } finally {
       _dialog = false;
     }
@@ -789,7 +850,7 @@ class _ServicesStepState extends ConsumerState<_ServicesStep> with _StepRunner {
       hint: S.suServicesHint,
       onBack: widget.onBack,
       onNext: _next,
-      children: const [ServicesSection(online: false)],
+      children: const [ServicesSection(online: false, askPassword: false)],
     );
   }
 }
@@ -1121,8 +1182,9 @@ class _BackupStepState extends ConsumerState<_BackupStep> with _StepRunner {
     final then = widget.onNext;
     final forbidden = ref.read(backupForbiddenRootsProvider);
     await advance(() async {
-      if (isInsideAny(path, forbidden)) return S.suFolderInsideApp;
-      if (!await Directory(path).exists()) return S.suBadFolder;
+      final problem = await checkBackupFolder(path, forbidden);
+      if (problem == FolderProblem.insideApp) return S.suFolderInsideApp;
+      if (problem == FolderProblem.missing) return S.suBadFolder;
       final s = await SettingsRepo(db).load();
       s.backupFolder = path;
       await saveSettings(container, s);

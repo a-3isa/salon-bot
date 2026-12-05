@@ -9,7 +9,9 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqlite3/sqlite3.dart' as raw;
 
+import '../core/app_paths.dart' show isInsideAny;
 import '../core/clock.dart';
+import '../data/sale_repo.dart' show raiseReceiptCounter, receiptCounterOf;
 import '../data/settings_repo.dart';
 import '../db/app_db.dart';
 import '../db/key_store.dart';
@@ -297,6 +299,10 @@ enum BackupOutcome {
 
   /// The folder does not exist (removed, or the USB stick is out).
   folderMissing,
+
+  /// The folder is inside the app's own folders (a setting that came with a
+  /// restore from another PC): never used, a new one must be chosen.
+  folderNotAllowed,
   folderFull,
   folderNotWritable,
 
@@ -396,20 +402,51 @@ enum RestoreResult {
 /// half-open state is possible).
 class BackupService {
   BackupService({
-    required this._db,
+    required AppDb db,
     required this._keys,
     required this._clock,
     this._kdf = BackupKdf.production,
     this._version = appVersion,
     this._periodic = Timer.periodic,
-  });
+    this._forbidden = const [],
+  }) : _dbOrNull = db,
+       _offlineFile = null,
+       _offlineTenant = null;
 
-  final AppDb _db;
+  /// A service for a database that will NOT open (the key does not fit, or
+  /// the file is damaged): it can only [restore]. The file at [liveFile] is
+  /// set aside by the restore exactly as an open one is, never deleted.
+  /// [tenantId] is the salon's (from the license): a backup of another salon
+  /// is refused.
+  BackupService.withoutDatabase({
+    required File liveFile,
+    required String tenantId,
+    required this._keys,
+    required this._clock,
+    this._kdf = BackupKdf.production,
+    this._version = appVersion,
+    this._periodic = Timer.periodic,
+    this._forbidden = const [],
+  }) : _dbOrNull = null,
+       _offlineFile = liveFile,
+       _offlineTenant = tenantId;
+
+  final AppDb? _dbOrNull;
+  final File? _offlineFile;
+  final String? _offlineTenant;
+
+  /// The open database. Only code that runs when there is one uses it.
+  AppDb get _db => _dbOrNull ?? (throw StateError('the database is not open'));
   final KeyStore _keys;
   final Clock _clock;
   final BackupKdf _kdf;
   final String _version;
   final Timer Function(Duration, void Function(Timer)) _periodic;
+
+  /// Folders a backup must never be written in. A folder setting that a
+  /// restore brought from another PC may point into one: it is refused, never
+  /// used (see [BackupOutcome.folderNotAllowed]).
+  final List<String> _forbidden;
 
   /// Tests set it: called with the name of each step ("start", "snapshotted",
   /// "rekeyed", "composed", "renaming", "renamed" (after it a failure cannot
@@ -419,7 +456,9 @@ class BackupService {
   void Function(String step)? debugStep;
 
   DateTime? _lastGood;
+  BackupOutcome? _lastOutcome;
   bool _busy = false;
+  bool _restoring = false;
   bool _dbClosed = false;
   bool _stopped = false;
   Timer? _timer;
@@ -502,12 +541,21 @@ class BackupService {
     }
   }
 
+  /// True while a restore runs. The idle lock leaves the restore box on the
+  /// screen then: the restart message must still be shown at its end.
+  bool get restoring => _restoring;
+
+  /// What the last attempt of this run came to (null: none yet). A refused
+  /// "busy" attempt does not count. The warning strip of the shell reads it.
+  BackupOutcome? get lastOutcome => _lastOutcome;
+
   /// When the last good backup was made (null: none yet). Call [refresh] once
   /// after the service is made; it is kept up to date after that.
   DateTime? get lastGood => _lastGood;
 
   /// Reads the last good date from the settings.
   Future<void> refresh() async {
+    if (_dbOrNull == null) return;
     try {
       final v = await readSetting(_db, lastGoodSettingKey);
       final at = v == null ? null : DateTime.tryParse(v);
@@ -527,7 +575,9 @@ class BackupService {
     if (_busy || _dbClosed) return const BackupResult(BackupOutcome.busy);
     _busy = true;
     try {
-      return await _backup();
+      final r = await _backup();
+      _lastOutcome = r.outcome;
+      return r;
     } finally {
       _busy = false;
     }
@@ -563,6 +613,7 @@ class BackupService {
   }
 
   Future<BackupResult> _backup() async {
+    if (_dbOrNull == null) return const BackupResult(BackupOutcome.failed);
     final live = _db.file;
     if (live == null) return const BackupResult(BackupOutcome.failed);
     Directory? work;
@@ -589,6 +640,9 @@ class BackupService {
       final folderText = await _runReadFolder(path, dbKey);
       if (folderText.isEmpty) {
         return const BackupResult(BackupOutcome.noFolder);
+      }
+      if (isInsideAny(folderText, _forbidden)) {
+        return const BackupResult(BackupOutcome.folderNotAllowed);
       }
       final folder = Directory(folderText);
       if (!folder.existsSync()) {
@@ -709,7 +763,7 @@ class BackupService {
       _check ??= _round().whenComplete(() => _check = null);
 
   Future<void> _round() async {
-    if (_busy || _dbClosed) return;
+    if (_busy || _dbClosed || _dbOrNull == null) return;
     try {
       await refresh();
       final seen = await readSetting(_db, versionSeenSettingKey);
@@ -748,6 +802,30 @@ class BackupService {
 
   // ---- restore ------------------------------------------------------------
 
+  /// When the backup [f] was made, from its header alone (the code is not
+  /// needed; nothing is opened or changed). Null when [f] is not a readable
+  /// backup. The restore box shows it before anything is replaced.
+  Future<DateTime?> backupDate(File f) async {
+    try {
+      final h = await Isolate.run(() {
+        final raf = f.openSync();
+        try {
+          return BackupHeader.parse(
+            Uint8List.fromList(raf.readSync(BackupHeader.length)),
+          );
+        } finally {
+          raf.closeSync();
+        }
+      });
+      return DateTime.fromMillisecondsSinceEpoch(
+        h.createdAtSeconds * 1000,
+        isUtc: true,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Replaces this PC's data with the backup [f], opened with [code]. See the
   /// class comment for the steps. Every refusal happens before anything is
   /// changed. After [RestoreResult.ok] the database is closed and the app must
@@ -755,9 +833,10 @@ class BackupService {
   Future<RestoreResult> restore(File f, String code) async {
     if (_busy || _dbClosed) return RestoreResult.busy;
     _busy = true;
+    _restoring = true;
     Directory? work;
     try {
-      final live = _db.file;
+      final live = _dbOrNull?.file ?? _offlineFile;
       if (live == null) return RestoreResult.failed;
       work = _workDirOf(live);
       return await _restore(f, code, live, work);
@@ -766,6 +845,7 @@ class BackupService {
     } finally {
       _dropWork(work);
       _busy = false;
+      _restoring = false;
     }
   }
 
@@ -799,7 +879,7 @@ class BackupService {
     // 2. The code opens it, and it is this salon's.
     final root = await _deriveRoot(c, header.salt, header.kdf);
     final backupKey = _backupKey(root);
-    final tenant = _db.tenantId;
+    final tenant = _dbOrNull?.tenantId ?? _offlineTenant!;
     final check = await _runOpenCheck(
       extracted,
       backupKey,
@@ -821,14 +901,22 @@ class BackupService {
     _step('validated');
 
     // 3. Nothing is replaced before a copy of the current data exists.
-    final Uint8List dbKey;
+    final open = _dbOrNull;
+    // Only without a database: the key this PC could not read or has not got,
+    // made new. It is saved after the old file was copied aside, never
+    // before (see the swap).
+    Uint8List? freshKey;
+    Uint8List? readKey;
     try {
-      dbKey = await _keys.readOrCreate(dbKeyName, mayCreate: false);
+      readKey = await _keys.readOrCreate(dbKeyName, mayCreate: false);
     } on KeyMissing {
-      return RestoreResult.failed;
+      if (open != null) return RestoreResult.failed;
+      freshKey = _randomDbKey();
     } on KeyUnreadable {
-      return RestoreResult.failed;
+      if (open != null) return RestoreResult.failed;
+      freshKey = _randomDbKey();
     }
+    final restoredKey = (freshKey ?? readKey)!;
     // A name no earlier copy has (a second attempt in the same second).
     var when = _clock.nowUtc().toLocal();
     var stamp = _stamp(when);
@@ -841,36 +929,49 @@ class BackupService {
     final copy = File(
       '${live.parent.path}${sep}salon-before-restore-$stamp.db',
     );
-    try {
-      await _runSnapshot(live.path, dbKey, copy.path);
-      final copyCheck = await _runOpenCheck(
-        copy.path,
-        dbKey,
-        appSchemaVersion,
-        tenant,
-      );
-      if (copyCheck != 'ok') throw StateError('the copy does not open');
-    } catch (_) {
+    // With a database that opens, a checked snapshot of it is saved first.
+    // Without one there is nothing to read: the file itself is copied aside
+    // at the swap.
+    if (open != null) {
       try {
-        if (copy.existsSync()) copy.deleteSync();
-      } on FileSystemException {
-        // Nothing depends on it.
+        await _runSnapshot(live.path, restoredKey, copy.path);
+        final copyCheck = await _runOpenCheck(
+          copy.path,
+          restoredKey,
+          appSchemaVersion,
+          tenant,
+        );
+        if (copyCheck != 'ok') throw StateError('the copy does not open');
+      } catch (_) {
+        try {
+          if (copy.existsSync()) copy.deleteSync();
+        } on FileSystemException {
+          // Nothing depends on it.
+        }
+        return RestoreResult.cannotSaveCurrent;
       }
-      return RestoreResult.cannotSaveCurrent;
     }
     _step('presaved');
 
     // 4. The restored data, locked with this PC's own key, in a staging file;
     //    opened the way the app opens its database.
-    await _runRekey(extracted, backupKey, dbKey);
+    await _runRekey(extracted, backupKey, restoredKey);
     final staged = File(extracted);
+    // The receipt counter of the live data, read before anything is
+    // replaced: an older backup must never take it back, or a number that
+    // was already printed would be issued again.
+    final liveCounter = open == null ? 0 : await receiptCounterOf(open);
     // A second AppDb next to the live one is meant here (it is closed at
     // once): drift's debug warning about that would only confuse.
     final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     try {
-      final probe = await AppDb.open(staged, dbKey, tenantId: tenant);
-      await probe.close();
+      final probe = await AppDb.open(staged, restoredKey, tenantId: tenant);
+      try {
+        await raiseReceiptCounter(probe, liveCounter);
+      } finally {
+        await probe.close();
+      }
     } finally {
       driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned;
     }
@@ -888,7 +989,7 @@ class BackupService {
     // 5. The swap. The live database is closed first; nothing writes to it
     //    after this, and the app must be started again.
     try {
-      await _db.close();
+      await open?.close();
     } catch (_) {
       _dbClosed = true;
       return RestoreResult.failedRestartNeeded;
@@ -901,10 +1002,18 @@ class BackupService {
       // is not touched yet), then ONE rename that puts the restored file in
       // the live file's place in a single step. There is no moment without a
       // live database, and a failure before the rename changes nothing.
-      live.copySync(replaced);
-      if (File(replaced).lengthSync() != live.lengthSync()) {
-        throw StateError('the copy of the old database is short');
+      final hadLive = live.existsSync();
+      if (hadLive) {
+        live.copySync(replaced);
+        if (File(replaced).lengthSync() != live.lengthSync()) {
+          throw StateError('the copy of the old database is short');
+        }
       }
+      // A key that is new on this PC replaces the old one only now, when the
+      // old file is safe in its copy: never a key replaced while the only
+      // copy of its database is the live file. The key store keeps the old
+      // key file as a .bak.
+      if (freshKey != null) await _keys.write(dbKeyName, freshKey);
       // A log of the old file (a closed database leaves none) belongs to the
       // old file only: keep it with the copy, never beside the new file.
       final logs = <String>[];
@@ -948,6 +1057,14 @@ class BackupService {
       // The next backup says "no key"; the restore itself is done.
     }
     return RestoreResult.ok;
+  }
+
+  /// A new random database key (for a PC that has none it can read).
+  Uint8List _randomDbKey() {
+    final r = Random.secure();
+    return Uint8List.fromList(
+      List.generate(dbKeyLength, (_) => r.nextInt(256)),
+    );
   }
 
   String _stamp(DateTime t) {
@@ -1014,6 +1131,11 @@ String _readFolder(String path, Uint8List key) {
 
 Future<void> _runSnapshot(String path, Uint8List key, String dest) =>
     Isolate.run(() => _snapshot(path, key, dest));
+
+/// A consistent copy of the database [path] (in the same [key]) at [dest],
+/// which must not exist. The copy made before a schema update uses it.
+Future<void> snapshotDatabaseTo(String path, Uint8List key, String dest) =>
+    _runSnapshot(path, key, dest);
 
 /// A consistent copy of the live database, in the live key. Its own read
 /// connection: it waits for no transaction of the app and the app waits for

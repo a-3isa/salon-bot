@@ -97,6 +97,13 @@ int? parseHm(String text) {
   return (open: from, close: to, length: len);
 }
 
+/// True when the closing time of [hours] is past the start of the next work
+/// day ([dayStart] the next morning), so the hours would run into it.
+bool hoursPastNextDay(
+  ({int open, int close, int length}) hours,
+  int dayStart,
+) => hours.close > dayStart + 1440;
+
 /// How many booking windows [hours] make (0 when they cannot be read).
 int windowCountOf(({int open, int close, int length})? hours) {
   if (hours == null) return 0;

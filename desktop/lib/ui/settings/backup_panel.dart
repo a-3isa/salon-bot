@@ -1,49 +1,35 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../backup/backup_service.dart';
+import '../../core/app_paths.dart' show FolderProblem, checkBackupFolder;
+import '../../data/settings_repo.dart';
 import '../../security/admin_lock.dart';
 import '../../strings.dart';
-import '../format.dart';
 import '../money/money_widgets.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../widgets/dialog_frame.dart';
-import '../widgets/field.dart';
 import '../widgets/lock_dialog.dart';
 import '../widgets/recovery_code_view.dart';
+import '../widgets/restore_dialog.dart';
 import '../widgets/sign_button.dart';
 import '../widgets/toast.dart';
 
-/// `4 ديسمبر 2026 - 3:40 م` for a backup time.
-String backupTime(DateTime when) {
-  final l = when.toLocal();
-  final mark = l.hour >= 12 ? S.pm : S.am;
-  return '${shortDate(isoDay(l))} ${l.year} - ${clockText(l)} $mark';
-}
+/// The text of a backup time lives with the restore box; settings and tests
+/// reach it from here.
+export '../widgets/restore_dialog.dart' show backupTime;
 
 String _backupProblem(BackupOutcome o) => switch (o) {
   BackupOutcome.ok => '',
   BackupOutcome.noFolder => S.bkNoFolder,
   BackupOutcome.folderMissing => S.bkFolderMissing,
+  BackupOutcome.folderNotAllowed => S.suFolderInsideApp,
   BackupOutcome.folderFull => S.bkFolderFull,
   BackupOutcome.folderNotWritable => S.bkFolderLocked,
   BackupOutcome.noKey => S.bkNoKey,
   BackupOutcome.busy => S.bkBusy,
   BackupOutcome.failed => S.bkFailed,
-};
-
-String _restoreProblem(RestoreResult r) => switch (r) {
-  RestoreResult.wrongCode => S.bkWrongCode,
-  RestoreResult.damaged => S.bkDamaged,
-  RestoreResult.newerSchema => S.bkNewer,
-  RestoreResult.wrongTenant => S.bkWrongSalon,
-  RestoreResult.notAFile => S.bkNotFile,
-  RestoreResult.busy => S.bkBusy,
-  RestoreResult.cannotSaveCurrent => S.bkCantSaveCurrent,
-  _ => S.bkRestoreFailed,
 };
 
 /// The backup box of the settings page: when the last good backup was made, a
@@ -66,6 +52,9 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
 
   DateTime? _last;
 
+  /// The folder the backups go to (empty: none chosen).
+  String _folder = '';
+
   /// Whether this PC holds a recovery key (null: not known yet).
   bool? _hasKey;
 
@@ -80,6 +69,7 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
   }
 
   Future<void> _load() async {
+    final db = ref.read(dbProvider);
     try {
       await _service.refresh();
     } catch (_) {}
@@ -87,10 +77,15 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
     try {
       hasKey = await _service.hasRecoveryKey();
     } catch (_) {}
+    var folder = _folder;
+    try {
+      folder = (await SettingsRepo(db).load()).backupFolder;
+    } catch (_) {}
     if (mounted) {
       setState(() {
         _last = _service.lastGood;
         _hasKey = hasKey;
+        _folder = folder;
       });
     }
   }
@@ -116,6 +111,61 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
     if (r != null && r.ok) showToast(context, S.bkMade);
   }
 
+  /// Chooses another folder for the backups (the stick came back under
+  /// another letter, or the folder is gone). The settings password is asked
+  /// first, the folder is checked the same way as in setup, and the password
+  /// is asked again at the press that saves it.
+  Future<void> _changeFolder() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    // Everything from `ref` before the first await.
+    final pick = ref.read(folderPickerProvider);
+    final forbidden = ref.read(backupForbiddenRootsProvider);
+    final container = ProviderScope.containerOf(context);
+    final db = ref.read(dbProvider);
+    var saved = false;
+    try {
+      final ok = await askAdmin(
+        context,
+        action: S.actionBackupFolder,
+        scope: AdminScope.settings,
+      );
+      if (!ok || !mounted) return;
+      final path = (await pick())?.trim();
+      if (path == null || path.isEmpty || !mounted) return;
+      final why = await checkBackupFolder(path, forbidden);
+      if (!mounted) return;
+      if (why != null) {
+        setState(
+          () => _problem = why == FolderProblem.insideApp
+              ? S.suFolderInsideApp
+              : S.suBadFolder,
+        );
+        return;
+      }
+      // The password again, whatever was opened before.
+      if (!await askAdmin(context, action: S.actionBackupFolder) || !mounted) {
+        return;
+      }
+      final s = await SettingsRepo(db).load();
+      s.backupFolder = path;
+      await saveSettings(container, s);
+      saved = true;
+      if (!mounted) return;
+      setState(() => _folder = path);
+      showToast(context, S.bkFolderSaved);
+    } catch (_) {
+      if (mounted) setState(() => _problem = S.seFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    // A backup at once: the old folder's trouble is over.
+    if (saved && mounted) await _backupNow();
+  }
+
   Future<void> _restore() async {
     if (_busy) return;
     setState(() {
@@ -133,17 +183,17 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
         scope: AdminScope.settings,
       );
       if (!ok || !mounted) return;
-      final path = await pick();
-      if (path == null || !mounted) return;
-      // The dialog shows the restart message itself when the restore closed
-      // the database, so it does not depend on this box still being on
+      // The box shows the restart message itself when the restore closed
+      // the database, so it does not depend on this page still being on
       // screen when the restore ends.
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) =>
-            _RestoreDialog(file: File(path), service: service, onExit: exit),
+      final problem = await openRestoreBox(
+        context,
+        service: service,
+        pick: pick,
+        exit: exit,
+        gate: RestoreGate.adminPassword,
       );
+      if (problem != null && mounted) setState(() => _problem = problem);
     } catch (_) {
       if (mounted) setState(() => _problem = S.bkRestoreFailed);
     } finally {
@@ -202,6 +252,13 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
             key: const ValueKey('bk-last'),
             style: boldStyle(t.ink, 20),
           ),
+          const SizedBox(height: 4),
+          Text(
+            _folder.isEmpty ? S.bkFolderNone : S.bkFolderNow(_folder),
+            key: const ValueKey('bk-folder-now'),
+            textDirection: TextDirection.rtl,
+            style: TextStyle(color: t.ink, fontSize: 16),
+          ),
           if (_hasKey == false && _problem != S.bkNoKey) ...[
             const SizedBox(height: 10),
             ErrorBanner(S.bkNoKey, key: const ValueKey('bk-nokey')),
@@ -222,6 +279,13 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
                 icon: Icons.save,
                 kind: SignKind.dark,
                 onPressed: _busy ? null : _backupNow,
+              ),
+              SignButton(
+                key: const ValueKey('bk-folder'),
+                label: S.bkFolderChange,
+                icon: Icons.folder_open,
+                kind: SignKind.outline,
+                onPressed: _busy ? null : _changeFolder,
               ),
               SignButton(
                 key: const ValueKey('bk-restore'),
@@ -249,184 +313,6 @@ class _BackupPanelState extends ConsumerState<BackupPanel> {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Takes the recovery code for [file], asks the admin password at the
-/// confirming press, and runs the restore. When the database was closed
-/// ([RestoreResult.ok], [RestoreResult.failedRestartNeeded]) the dialog
-/// turns into the restart message itself (it is a route of its own, so it
-/// shows even when the settings page behind it is gone); any other answer is
-/// shown here and the box stays.
-class _RestoreDialog extends StatefulWidget {
-  const _RestoreDialog({
-    required this.file,
-    required this.service,
-    required this.onExit,
-  });
-
-  final File file;
-  final BackupService service;
-  final void Function() onExit;
-
-  @override
-  State<_RestoreDialog> createState() => _RestoreDialogState();
-}
-
-class _RestoreDialogState extends State<_RestoreDialog> {
-  final _code = TextEditingController();
-
-  /// Set before the first await of the confirming press.
-  bool _busy = false;
-  String? _error;
-
-  /// Set when the database was closed: the restart message shows.
-  RestoreResult? _closed;
-
-  @override
-  void dispose() {
-    _code.dispose();
-    super.dispose();
-  }
-
-  Future<void> _confirm() async {
-    if (_busy) return;
-    if (_code.text.trim().isEmpty) {
-      setState(() => _error = S.bkNeedCode);
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final service = widget.service;
-    final file = widget.file;
-    final code = _code.text;
-    RestoreResult? result;
-    try {
-      // The password is asked again here, whatever was opened before.
-      final ok = await askAdmin(context, action: S.actionRestore);
-      if (!mounted) return;
-      if (!ok) {
-        setState(() => _busy = false);
-        return;
-      }
-      result = await service.restore(file, code);
-    } catch (_) {
-      result = RestoreResult.failed;
-    }
-    if (!mounted) return;
-    if (result == RestoreResult.ok ||
-        result == RestoreResult.failedRestartNeeded) {
-      setState(() => _closed = result);
-      return;
-    }
-    setState(() {
-      _busy = false;
-      _error = _restoreProblem(result!);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final closed = _closed;
-    if (closed != null) {
-      return _RestartDialog(
-        failed: closed == RestoreResult.failedRestartNeeded,
-        onExit: widget.onExit,
-      );
-    }
-    final t = context.sign;
-    final name = widget.file.uri.pathSegments.isEmpty
-        ? widget.file.path
-        : widget.file.uri.pathSegments.last;
-    return PopScope(
-      canPop: !_busy,
-      child: DialogFrame(
-        key: const ValueKey('restore-dialog'),
-        title: S.bkRestoreTitle,
-        subtitle: S.bkRestoreFile(name),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(S.bkRestoreWarn, style: boldStyle(t.ink, 17)),
-            const SizedBox(height: 12),
-            Field(
-              key: const ValueKey('bk-code'),
-              label: S.bkCode,
-              controller: _code,
-              enabled: !_busy,
-              onChanged: (_) => setState(() => _error = null),
-              onSubmitted: (_) => _confirm(),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              ErrorBanner(_error!, key: const ValueKey('bk-restore-error')),
-            ],
-            const SizedBox(height: 18),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SignButton(
-                  key: const ValueKey('bk-confirm'),
-                  label: S.bkRestoreGo,
-                  icon: Icons.restore,
-                  kind: SignKind.main,
-                  onPressed: _busy ? null : _confirm,
-                ),
-                SignButton(
-                  key: const ValueKey('bk-cancel'),
-                  label: S.back,
-                  kind: SignKind.outline,
-                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                ),
-                if (_busy)
-                  SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 4,
-                      color: t.tag,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The restore closed the database: the only way on is to close the app.
-class _RestartDialog extends StatelessWidget {
-  const _RestartDialog({required this.failed, required this.onExit});
-
-  final bool failed;
-  final void Function() onExit;
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: DialogFrame(
-        key: const ValueKey('restart-dialog'),
-        title: failed ? S.bkRestartFailedTitle : S.bkRestartTitle,
-        subtitle: failed ? S.bkRestartFailedText : S.bkRestartText,
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: SignButton(
-            key: const ValueKey('bk-exit'),
-            label: S.bkExit,
-            icon: Icons.power_settings_new,
-            kind: SignKind.main,
-            onPressed: onExit,
-          ),
-        ),
       ),
     );
   }

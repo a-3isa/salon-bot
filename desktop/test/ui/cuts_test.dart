@@ -157,6 +157,7 @@ class _Salon {
     List<String> serviceNames = const ['قص الشعر'],
     List<String> productNames = const [],
     String method = 'cash',
+    int discount = 0,
   }) async {
     final items = [
       for (final n in serviceNames)
@@ -175,12 +176,12 @@ class _Salon {
           price: n == 'جل' ? 3000 : 4500,
         ),
     ];
-    final total = items.fold<int>(0, (a, i) => a + i.price);
+    final total = items.fold<int>(0, (a, i) => a + i.price) - discount;
     return sales.pay(
       requestId: 'req-${_seq++}',
       customerName: name,
       items: items,
-      discount: 0,
+      discount: discount,
       method: method,
       given: total,
     );
@@ -723,6 +724,33 @@ void main() {
       await _tap(tester, _key('cuts-sort-${sort.name}'));
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the totals show the income and the salon before and after the '
+      'discount', (tester) async {
+    final (_, s) = await _start(tester);
+    // 170 + 40 = 210 before discount, 30 off.
+    await s.run(
+      tester,
+      () => s.pay(
+        name: 'سامي',
+        barber: s.ahmed,
+        serviceNames: ['قص الشعر', 'قص اللحية'],
+        discount: 3000,
+      ),
+    );
+    await _openCuts(tester);
+
+    expect(find.text(S.ctTotalIncomeNet), findsOneWidget);
+    expect(find.text(S.ctTotalSalonNet), findsOneWidget);
+    expect(S.ctTotalIncomeNet, contains('بعد الخصم'));
+    expect(S.ctTotalSalonNet, contains('بعد الخصم'));
+    expect(_text('cuts-total-income'), '210 ${S.rcPound}');
+    expect(_text('cuts-total-income-net'), '180 ${S.rcPound}');
+    // Ahmed's share is on the price before discount and stays as it was.
+    final shares = _text('cuts-total-shares');
+    expect(_text('cuts-total-salon').isNotEmpty, isTrue);
+    expect(shares, isNot('0 ${S.rcPound}'));
   });
 
   testWidgets('filters narrow the list and the totals, which skip cancelled '

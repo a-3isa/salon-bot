@@ -43,3 +43,20 @@ SaleTotals totalsOf(List<int> prices, {int discount = 0, required int given}) {
     owed: total > given ? total - given : 0,
   );
 }
+
+/// The part of an agreed [discount] that still applies when only the lines
+/// worth [active] are left out of [all] (the sum of every line before
+/// discount, cancelled ones included, since lines are never deleted).
+///
+/// The discount is split in proportion to the line prices, rounded down to a
+/// whole piastre, so it depends only on the lines that are left and not on
+/// the order they were cancelled in. Never more than [active].
+int discountOnActive({
+  required int discount,
+  required int active,
+  required int all,
+}) {
+  if (discount <= 0 || active <= 0 || all <= 0) return 0;
+  final part = discount * active ~/ all;
+  return part < active ? part : active;
+}

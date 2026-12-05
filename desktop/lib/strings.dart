@@ -80,7 +80,6 @@ abstract final class S {
   static const tabTeam = 'الفريق';
   static const tabMoney = 'الحسابات';
   static const settings = 'الإعدادات';
-  static const comingSoon = 'الشاشة دي جاية قريب';
   static const startFailed = 'البرنامج مقدرش يفتح';
   static const startFailedHint =
       'اقفل البرنامج وافتحه تاني. لو المشكلة فضلت كلم الدعم.';
@@ -93,6 +92,7 @@ abstract final class S {
   static const adminError = 'حصل خطأ. جرب تاني.';
   static const actionOpenCuts = 'تفتح القصات';
   static const actionOpenSettings = 'تفتح الإعدادات';
+  static const actionServiceSave = 'تحفظ خدمة';
   static String adminWhy(String action) => 'عشان $action.';
   static String adminWrong(int left) => 'كلمة السر غلط. فاضل ${_tries(left)}.';
   static String adminLocked(int minutes) =>
@@ -213,8 +213,7 @@ abstract final class S {
   static const payDiscountReset = 'الخصم اتشال عشان الفاتورة اتغيرت';
   static const payBookingClosed =
       'الحجز ده اتدفع قبل كده أو اتلغى. مش هينفع تدفعه تاني.';
-  static const payNoPrice =
-      'فيه خدمة ملهاش سعر. حط سعرها من الإعدادات الأول.';
+  static const payNoPrice = 'فيه خدمة ملهاش سعر. حط سعرها من الإعدادات الأول.';
   static const payLoadFailed = 'مقدرتش أفتح الحساب. جرب تاني.';
   static const payBadGiven = 'اكتب المبلغ بالأرقام';
 
@@ -233,13 +232,12 @@ abstract final class S {
   static const rvPrintAgain = 'اطبع تاني';
   static const rvClose = 'قفل';
   static const rvPrinting = 'بيطبع الإيصال...';
-  static const rvLoadFailed = 'مقدرتش أفتح الإيصال.';
+  static const rvLoadFailed = 'مقدرتش أفتح الإيصال. البيع اتسجل، متدفعش تاني.';
   static const payPrintFailed = 'الإيصال ماتطبعش. القصة اتحفظت.';
   static const payClockWentBack =
       'ساعة الجهاز رجعت لورا. اظبط الساعة عشان الوقت يطلع صح.';
 
   // Cuts screen (words as in the mockup)
-  static const ctSearchLabel = 'بحث';
   static const ctSearchHint = 'زبون أو رقم إيصال';
   static const ctPeriod = 'المدة';
   static const ctYesterday = 'امبارح';
@@ -277,6 +275,8 @@ abstract final class S {
   static const ctTotalIncome = 'الدخل قبل الخصم';
   static const ctTotalShares = 'نصيب الحلاقين';
   static const ctTotalSalon = 'للصالون قبل الخصم';
+  static const ctTotalIncomeNet = 'الدخل بعد الخصم';
+  static const ctTotalSalonNet = 'للصالون بعد الخصم';
   static const ctBadDay = 'اكتب اليوم كده: 2026-12-04';
 
   // Edit a cut
@@ -289,7 +289,6 @@ abstract final class S {
   static const ceTime = 'الساعة';
   static const cePay = 'الدفع';
   static const ceReason = 'سبب التعديل أو الإلغاء (لازم)';
-  static const ceReasonHint = 'مثال: اتسجلت على عمر بالغلط';
   static const ceSave = 'احفظ التعديل';
   static const ceSavePrint = 'احفظ واطبع إيصال جديد';
   static const ceCancel = 'الغي القصة';
@@ -488,6 +487,7 @@ abstract final class S {
   static const exNeedName = 'اكتب المصروف على إيه.';
   static const exNeedAmount = 'اكتب المبلغ.';
   static const exPay = 'اصرف واطبع';
+  static const exAddClosed = 'اليوم ده اتقفل. مينفعش تضيف مصروف جديد فيه.';
   static const exClosed = 'اليوم ده اتقفل. المصروف مش هيتعدل.';
   static const exFailed = 'المصروف ماتسجلش. جرب تاني.';
   static const exPrintFailed = 'المصروف اتسجل، بس الإيصال ماتطبعش.';
@@ -503,7 +503,6 @@ abstract final class S {
 
   // Money: salaries
   static String slUnpaid(String month) => 'لسه ماتصرفش من مرتبات $month';
-  static const slMonth = 'الشهر';
   static const slPrevMonth = 'الشهر اللي فات';
   static const slNextMonth = 'الشهر الجاي';
   static const slName = 'الاسم';
@@ -517,8 +516,7 @@ abstract final class S {
   static const slNoDue = 'مفيش باقي';
   static String slAsk(String pounds, String name) =>
       'تصرف $pounds جنيه لـ $name؟';
-  static const slAskText =
-      'المبلغ هيطلع من درج الكاش، وهيتطبع إيصال صرف.';
+  static const slAskText = 'المبلغ هيطلع من درج الكاش، وهيتطبع إيصال صرف.';
   static String slNothing(String name) =>
       'مفيش مرتب باقي يتصرف لـ $name في الشهر ده.';
   static const slRefused =
@@ -585,6 +583,8 @@ abstract final class S {
   static const seFailed = 'مقدرتش أحفظ الإعدادات. جرب تاني.';
   static const seNeedName = 'اكتب اسم الصالون.';
   static const seBadHours = 'اكتب الساعة زي 13:00.';
+  static String seHoursTooLate(String start) =>
+      'وقت القفل بعد بداية يوم الشغل الجديد (الساعة $start). خليه قبلها.';
   static const seBadLength = 'طول الموعد لازم يكون رقم أكبر من صفر.';
   static const seNoWindow =
       'الساعات دي مش بتعمل ولا موعد. زوّد ساعات الشغل أو قلّل طول الموعد.';
@@ -675,6 +675,15 @@ abstract final class S {
       'البرنامج بيعمل نسخة كل يوم لوحده، وقبل أي تحديث. النسخة مقفولة بكود الاسترجاع.';
   static const bkNone = 'لسه مفيش نسخة احتياطية';
   static String bkLast(String when) => 'آخر نسخة احتياطية: $when';
+  static String bkFolderNow(String path) => 'فولدر النسخ: $path';
+  static const bkFolderNone = 'لسه مفيش فولدر نسخ';
+  static const bkFolderChange = 'غيّر فولدر النسخ';
+  static const actionBackupFolder = 'تغير فولدر النسخ الاحتياطي';
+  static const bkFolderSaved = 'فولدر النسخ اتغير';
+  static const bkWarnFailed =
+      'النسخة الاحتياطية الأخيرة ماتمّتش. افتح الإعدادات وشوف السبب.';
+  static const bkWarnOld =
+      'بقالها أكتر من يومين مفيش نسخة احتياطية ناجحة. افتح الإعدادات وشوف السبب.';
   static const bkNow = 'اعمل نسخة دلوقتي';
   static const bkMade = 'النسخة اتعملت';
   static const bkRestore = 'استرجع من نسخة';
@@ -683,8 +692,7 @@ abstract final class S {
       'فولدر النسخ مش موجود. شوف الفلاشة أو اختار فولدر تاني.';
   static const bkFolderFull =
       'مفيش مكان في فولدر النسخ. فضّي مكان أو اختار فولدر تاني.';
-  static const bkFolderLocked =
-      'مقدرتش أكتب في فولدر النسخ. اختار فولدر تاني.';
+  static const bkFolderLocked = 'مقدرتش أكتب في فولدر النسخ. اختار فولدر تاني.';
   static const bkNoKey =
       'مفيش كود استرجاع متسجل على الجهاز ده، فالنسخ الاحتياطية واقفة. '
       'دوس على "اعمل كود استرجاع جديد" تحت.';
@@ -703,17 +711,39 @@ abstract final class S {
   static const actionRestore = 'تسترجع نسخة احتياطية';
   static const bkRestoreTitle = 'استرجاع نسخة';
   static String bkRestoreFile(String name) => 'الملف: $name';
-  static const bkRestoreWarn =
-      'كل بيانات الجهاز ده هتتبدل ببيانات النسخة. هنحفظ نسخة من البيانات '
-      'الحالية الأول. بعد الاسترجاع النسخ الجاية بتتفتح بالكود اللي كتبته. '
-      'ولازم تقفل البرنامج وتفتحه تاني.';
+  static String bkRestoreWarn(String when) =>
+      'كل بيانات الجهاز ده هتتبدل ببيانات النسخة اللي اتعملت $when. '
+      'أي حاجة اتعملت بعد التاريخ ده هتضيع، ومنها المرتبات والسلف اللي '
+      'اتصرفت. كلمة سر الأدمن هترجع لكلمة السر اللي كانت وقت النسخة دي. '
+      'هنحفظ نسخة من البيانات الحالية الأول، وأرقام الإيصالات مش هترجع ورا. '
+      'بعد الاسترجاع النسخ الجاية بتتفتح بالكود اللي كتبته، ولازم تقفل '
+      'البرنامج وتفتحه تاني.';
+  static const bkSureText =
+      'متأكد؟ بيانات الجهاز هتتبدل ببيانات النسخة. لو مش متأكد دوس رجوع.';
+  static const bkSureGo = 'أيوه، استرجع';
+  static String bkRestoreWarnUnreadable(String when) =>
+      'ملف بيانات الصالون على الجهاز ده مش بيفتح. هنحطه على جنب (مش '
+      'هيتمسح) ونبدله ببيانات النسخة اللي اتعملت $when. أي حاجة اتعملت '
+      'بعد التاريخ ده مش هتبقى في البرنامج، ومنها المرتبات والسلف اللي '
+      'اتصرفت. كلمة سر الأدمن هترجع لكلمة السر اللي كانت وقت النسخة دي. '
+      'بعد الاسترجاع اقفل البرنامج وافتحه تاني.';
+  static String bkRestoreWarnSetup(String when) =>
+      'اللي اتكتب في البرنامج لحد دلوقتي هيتبدل ببيانات النسخة اللي اتعملت '
+      '$when. كلمة سر الأدمن هترجع لكلمة السر اللي كانت وقت النسخة دي. '
+      'بعد الاسترجاع اقفل البرنامج وافتحه تاني وكمّل شغل من غير إعداد.';
+  static const startRestore = 'استرجع من نسخة احتياطية';
+  static const startRestoreHint =
+      'لو عندك نسخة احتياطية وكود الاسترجاع، تقدر ترجّع بياناتك من هنا.';
+  static const suRestore = 'عندي نسخة احتياطية';
+  static const suRestoreHint =
+      'جهاز جديد وعندك نسخة احتياطية؟ استرجع بياناتك وكمّل شغل من غير '
+      'ما تعمل الإعداد من الأول.';
   static const bkCode = 'كود الاسترجاع';
   static const bkNeedCode = 'اكتب كود الاسترجاع.';
   static const bkRestoreGo = 'استرجع';
   static const bkWrongCode = 'الكود غلط. اتأكد منه وجرب تاني.';
   static const bkDamaged = 'الملف ده تالف أو ناقص. جرب نسخة تانية.';
-  static const bkNewer =
-      'النسخة دي اتعملت ببرنامج أحدث. حدّث البرنامج الأول.';
+  static const bkNewer = 'النسخة دي اتعملت ببرنامج أحدث. حدّث البرنامج الأول.';
   static const bkWrongSalon = 'النسخة دي بتاعة صالون تاني.';
   static const bkNotFile = 'الملف ده مش موجود.';
   static const bkCantSaveCurrent =

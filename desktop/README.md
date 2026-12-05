@@ -36,6 +36,12 @@ PC. Restore a backup if old test data is needed.
 
 ## Build the app
 
+**Step 0, before any build for a customer:** `dart run tool/check_release.dart`
+must print OK. It fails while the throw-away license key is still in
+`lib/security/public_key.dart` or while `display_name`,
+`publisher_display_name` or `identity_name` in `pubspec.yaml` are still the
+placeholders. It only reads the project; no private key is ever involved.
+
 You need Flutter and Visual Studio with the "Desktop development with C++"
 part, on Windows.
 
@@ -106,7 +112,7 @@ itself, and the private key never goes to a customer.
    slip button. Tell the customer: keep this paper in a safe place. It is the
    only way to open the backups on another PC, and it is never shown again.
 5. Make a first backup with the button, and check the file is in the folder.
-6. Print the test page on the real printer.
+6. Print a test receipt on the real printer from the first sale.
 
 Install on the customer PC (you do this yourself, as you do every setup): the
 installer is signed with your own certificate, so Windows must trust it first.
@@ -135,12 +141,27 @@ customer forgets it:
   locked with the recovery code.
 - A manual backup: Settings, then the backup section, then "اعمل نسخة دلوقتي".
 - If the folder is a USB stick and it is out, the app says so. Put it back.
+  If the stick comes back with another drive letter, choose the folder again
+  in the backup section ("غيّر فولدر النسخ", it asks the admin password). The same
+  rules as in setup apply: not inside `AppData` or `SalonDesk`.
+- Without any password, a small strip at the top of the app says when the last
+  good backup is older than 2 work days or the last try failed. It never
+  blocks work.
 - **Restore** (a new PC, or bad data): install the app, give the license
   (the same salon: the license must carry the old tenant id), then in the
   backup section choose "استرجع من نسخة", pick the `.sbk` file and type the
-  recovery code. The app first saves a copy of what is on the PC, then
-  replaces the data and asks to be started again. A wrong code, a damaged
+  recovery code. The warning shows the date of the backup: everything made
+  after that date is lost, salaries and advances paid included, and the admin
+  password goes back to the one of that backup. Receipt numbers never go back
+  (the counter keeps the higher of the two). The app first saves a copy of
+  what is on the PC, then replaces the data and asks to be started again. A wrong code, a damaged
   file, a newer file or another salon's file is refused and changes nothing.
+- **The data will not open** (new Windows password, new PC, damaged file):
+  the start-failed screen has a "restore from a backup" button. No admin
+  password is possible there, so it asks a plain confirm that names what is
+  replaced. The old file is set aside, never deleted. On a new PC the first
+  setup screen also offers "restore from a backup" and, on success, skips the
+  rest of setup.
 - If the customer lost the recovery code but the old PC still works: in the
   backup section make a new recovery code. Old backups still need the old
   code, so make a new backup right after and keep the new paper.
@@ -159,11 +180,11 @@ customer forgets it:
    space, so an uninstall, Repair or Reset of the app should not remove it
    (see "Where the data is"). Check this by hand once: step 1 below.
 
-**Note for the first change of the database layout (schema 2):** the backup of
-an update currently runs after the database has opened. A migration that
-changes tables would already have run by then. So the first migration must
-copy the data file (or make a backup) BEFORE it changes anything, and must not
-run if that copy fails. This is not built yet.
+**Database layout changes (schema 2 and later):** before the database is
+opened, the app reads the stored schema version without changing it. If it is
+older than the app's, it copies `salon.db` aside first, as
+`salon-before-update-vA-to-vB-TIME.db` in the same folder. These copies are
+never rotated away. The database is not opened if that copy fails.
 
 ## Before the first sale to a customer
 
@@ -194,8 +215,8 @@ these.
    forgotten password, backup, receipt. Note every difference and fix it.
 6. Turn the internet off (unplug or airplane mode). Make a booking, take a
    payment, change the admin password with a reset code. All must work.
-7. Print a receipt, a day slip, a salary slip and the test page on the real 80
-   mm printer. Check the Arabic is the right way round, not cut at the sides,
+7. Print a receipt, a day slip and a salary slip on the real 80 mm
+   printer. Check the Arabic is the right way round, not cut at the sides,
    and the paper cuts where it should.
 8. Restore a backup on a second PC with the recovery code. The data must match.
 
@@ -208,6 +229,25 @@ these.
 | Signing certificate (`.pfx`) | Signs the installer. A self-made one works, since you do every setup | Needs the owner |
 | Real 80 mm printer | The by-hand printer check (step 7 above) | Needs the owner |
 | Real license key | Run `make_keys` once and paste the public key into `lib/security/public_key.dart` | Needs the owner |
+
+### Decisions already taken by the owner
+
+- **Cancelling one line of a discounted sale splits the discount.** Two 100
+  cuts with 50 off, cancel one: the cut left costs 75 and 75 is paid back, not
+  100. The discount is shared by line price (rounded down to a whole piastre,
+  the same whatever the order of cancels). The barber's share is always on the
+  price before discount and does not change. No payment row is ever changed;
+  a refund is a new negative row.
+- **Both totals are shown.** The cuts screen shows the income and "للصالون"
+  before the discount and after it, side by side.
+- **Hours and booking windows cannot change while an open booking is still to
+  come** (done and cancelled ones do not count). A closing time past the start
+  of the next work day (6:00) is refused.
+- **License binding:** the license is tied to the PC by its Windows
+  MachineGuid.
+- **Data folder:** `%USERPROFILE%\SalonDesk` (see "Where the data is").
+- **The database is a SQLite (SQL) file**, so a later move to an online
+  database is possible.
 
 ## For developers
 

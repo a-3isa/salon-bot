@@ -77,3 +77,26 @@ bool isInsideAny(String path, List<String> roots) {
   }
   return false;
 }
+
+/// Why a folder cannot hold the backups.
+enum FolderProblem {
+  /// Inside one of [backupForbiddenRoots].
+  insideApp,
+
+  /// The folder does not exist (a stick that came back under another letter).
+  missing,
+}
+
+/// The ONE check of a backup folder, for first-run setup and for the settings
+/// page: not inside a forbidden root, and there. Null when it is fine.
+Future<FolderProblem?> checkBackupFolder(
+  String path,
+  List<String> forbidden,
+) async {
+  if (isInsideAny(path, forbidden)) return FolderProblem.insideApp;
+  if (!await Directory(path).exists()) return FolderProblem.missing;
+  return null;
+}
+
+/// The words for a [FolderProblem] are in `S` (`suFolderInsideApp`,
+/// `suBadFolder`).

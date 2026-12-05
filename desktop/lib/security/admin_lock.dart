@@ -50,8 +50,9 @@ const _prefix = 'argon2id:m=$_memoryKiB,t=$_iterations,p=$_parallelism';
 ///
 /// The password is saved only as a salted Argon2id hash in the settings table
 /// (key `adminHash`). Wrong tries and the lockout end are saved too
-/// (`adminFails`, `adminLockUntil`), with the last time seen
-/// (`adminLastSeen`) so moving the PC clock back cannot shorten the lockout.
+/// (`adminFails`, `adminLockUntil`). If the PC clock is moved back so the
+/// lockout end is more than a full lockout away, the wait restarts at a full
+/// lockout, so moving the clock back cannot shorten it.
 /// Open scopes live in memory only.
 ///
 /// Notes:

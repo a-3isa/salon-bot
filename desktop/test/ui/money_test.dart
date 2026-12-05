@@ -28,6 +28,19 @@ const _today = '2026-12-04';
 /// 2026-12-04 (a Friday), 3 PM local, whatever the time zone of the PC.
 FakeClock _clock() => FakeClock(DateTime(2026, 12, 4, 15).toUtc());
 
+/// A money repo that refuses every new expense, as for a closed day.
+class _ClosedDayMoney extends MoneyRepo {
+  _ClosedDayMoney(super.db, super.clock, super.staff);
+
+  @override
+  Future<bool> addExpense({
+    required String name,
+    required int amount,
+    String? note,
+    String? date,
+  }) async => false;
+}
+
 /// The salon of a test: Ahmed (40 percent), Bilal (salary 3,000), a worker
 /// (salary 2,000) and the services haircut 170 and beard 40.
 class _Salon {
@@ -434,6 +447,37 @@ void main() {
     expect(rows, hasLength(1));
     expect(h.printer.calls, 1);
     await _flushToast(tester);
+  });
+
+  testWidgets('a new expense refused for a closed day has its own message', (
+    tester,
+  ) async {
+    final (h, s) = await _start(
+      tester,
+      overrides: [
+        moneyRepoProvider.overrideWith(
+          (ref) => _ClosedDayMoney(
+            ref.watch(dbProvider),
+            ref.watch(clockProvider),
+            ref.watch(staffRepoProvider),
+          ),
+        ),
+      ],
+    );
+    await _openMoney(tester);
+    await _openTab(tester, 'exp');
+    await _tap(tester, _key('exp-new'));
+    await _type(tester, 'exp-name', 'شاي');
+    await _type(tester, 'exp-amount', '20');
+    await _tap(tester, _key('exp-confirm'));
+    expect(find.text(S.exAddClosed), findsOneWidget);
+    expect(find.text(S.exClosed), findsNothing);
+    expect(_key('exp-dialog'), findsOneWidget);
+    expect(
+      await s.run(tester, () => h.db.select(h.db.expenses).get()),
+      isEmpty,
+    );
+    expect(h.printer.calls, 0);
   });
 
   testWidgets('editing an expense on a closed day shows the refusal', (

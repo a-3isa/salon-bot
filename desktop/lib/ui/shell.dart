@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../backup/backup_health.dart';
 import '../backup/backup_service.dart' show BackupService;
 import '../db/app_db.dart' hide PayRule;
 import '../security/admin_lock.dart';
@@ -73,6 +74,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   bool _saving = false;
   late DateTime _lastUse;
   Timer? _idleTimer;
+
+  /// What the warning strip says (it never blocks anything).
+  BackupHealth _health = BackupHealth.fine;
   late final BackupService _backup = ref.read(backupServiceProvider);
 
   @override
@@ -85,10 +89,22 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Any click or key anywhere (dialogs included) counts as use.
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     HardwareKeyboard.instance.addHandler(_onKey);
-    _idleTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _checkIdle(),
+    _idleTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _checkBackupHealth();
+      _checkIdle();
+    });
+  }
+
+  /// Judges the backups again (every few seconds): a failed daily backup or
+  /// an old last good one shows in the strip under the header, no password.
+  void _checkBackupHealth() {
+    final h = backupHealth(
+      nowUtc: ref.read(clockProvider).nowUtc(),
+      lastGood: _backup.lastGood,
+      lastOutcome: _backup.lastOutcome,
+      dayStartMinute: ref.read(settingsProvider).value?.dayStartMinute ?? 360,
     );
+    if (h != _health && mounted) setState(() => _health = h);
   }
 
   @override
@@ -132,6 +148,12 @@ class _AppShellState extends ConsumerState<AppShell> {
       lock.close(s);
     }
     if (_tab == _Tab.cuts) ref.invalidate(cutsViewProvider);
+    // Every box still open over the shell goes too (salary question, close
+    // day, service and staff forms, a receipt): none may keep amounts on the
+    // screen or save after the lock.
+    // A restore that is running keeps its box: its end shows the restart
+    // message, and the box holds no amounts.
+    if (!_backup.restoring) Navigator.of(context).popUntil((r) => r.isFirst);
     // The payment screen goes too, or it would show again over the lock.
     if (_tab != _Tab.bookings || _paying) {
       setState(() {
@@ -243,10 +265,45 @@ class _AppShellState extends ConsumerState<AppShell> {
             current: _tab,
             onSelect: _select,
           ),
+          if (_health != BackupHealth.fine)
+            _BackupStrip(
+              text: _health == BackupHealth.failed
+                  ? S.bkWarnFailed
+                  : S.bkWarnOld,
+            ),
           Expanded(
             child: ColoredBox(color: t.pa, child: _body()),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One line under the header when the backups are not working.
+class _BackupStrip extends StatelessWidget {
+  const _BackupStrip({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.sign;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('backup-warning'),
+        width: double.infinity,
+        color: t.act,
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: t.at,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+          ),
+        ),
       ),
     );
   }
