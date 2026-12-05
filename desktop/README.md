@@ -49,9 +49,11 @@ key is ever involved, and the contact is never printed.
 **The owner's contact is built into the program.** The repo is public, so the
 phone number and e-mail are NOT in the code. Make a JSON file OUTSIDE the
 repo (for example `C:\path\build_defines.json`) with one entry, the lines
-joined by `\n` (at most 4 lines of at most 200 characters):
+joined by `\\n` (two backslashes and n; at most 4 lines of at most 200
+characters). Do NOT use a single `\n`: that is a real line break in JSON and
+`flutter build windows` fails on it (the release check says so):
 
-    {"MAQAS_CONTACT": "Your name 0100 000 0000\nyou@example.com"}
+    {"MAQAS_CONTACT": "Your name 0100 000 0000\\nyou@example.com"}
 
 (Those are placeholders: write your own.) The program shows these lines as
 plain text under the PC number on the license screen (so a customer knows who

@@ -181,7 +181,9 @@ void main() {
 
   group('the build defines file', () {
     // Only fake contact details here: this repo is public.
-    const good = '{"MAQAS_CONTACT": "Ahmed 0100 000 0000\\ntest@example.com"}';
+    // In the JSON text the line break is written as two backslashes and n,
+    // so the value holds the two characters backslash and n, not a real break.
+    const good = r'{"MAQAS_CONTACT": "Ahmed 0100 000 0000\\ntest@example.com"}';
 
     test('a JSON with a contact line is good', () {
       expect(checkDefines(good), isEmpty);
@@ -213,6 +215,14 @@ void main() {
         // The message never carries the contact text.
         expect(p.single, isNot(contains('example.com')), reason: bad);
       }
+    });
+
+    test('a real line break in the value fails (it breaks the build)', () {
+      // JSON "\n" decodes to a real line break.
+      final p = checkDefines('{"MAQAS_CONTACT": "a\\nb"}');
+      expect(p, hasLength(1));
+      expect(p.single, contains('line break'));
+      expect(p.single, isNot(contains('example.com')));
     });
 
     test('without the file a clean run passes with a warning', () {

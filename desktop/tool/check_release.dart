@@ -114,6 +114,16 @@ List<String> checkDefines(String jsonText) {
   if (contact is! String) {
     return ['MAQAS_CONTACT is missing in the defines file (it must be text).'];
   }
+  // A real line break in a define breaks `flutter build windows`: MSBuild
+  // turns the encoded %0A back into a line break inside the compiler command.
+  // The app also splits on the two characters backslash and n, so write that.
+  if (contact.contains('\n') || contact.contains('\r')) {
+    return [
+      'MAQAS_CONTACT holds a real line break, which breaks the Windows '
+          'build. In the JSON file write \\\\n (two backslashes and n) '
+          'between the lines.',
+    ];
+  }
   if (contactLines(contact).isEmpty) {
     return ['MAQAS_CONTACT in the defines file has no contact line.'];
   }
