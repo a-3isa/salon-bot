@@ -327,6 +327,13 @@ void main() {
       expect(find.byType(SelectableText), findsNothing);
     });
 
+    testWidgets('the logo is on the license screen even with no contact', (
+      tester,
+    ) async {
+      await pumpGate(tester, contact: const []);
+      expect(_key('li-logo'), findsOneWidget);
+    });
+
     testWidgets('an empty list shows no label', (tester) async {
       await pumpGate(tester, contact: const []);
       expect(_key('li-contact-label'), findsNothing);

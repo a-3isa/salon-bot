@@ -6,6 +6,7 @@ import '../../strings.dart';
 import '../money/money_widgets.dart';
 import '../providers.dart';
 import '../theme.dart';
+import '../widgets/maqas_logo.dart';
 
 /// A small "about" box at the bottom of the settings: the product name, the
 /// version, and the owner's contact lines as plain selectable text. The
@@ -24,12 +25,25 @@ class AboutSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(S.aboutTitle, style: displayStyle(t.ink, 28)),
-          const SizedBox(height: 4),
-          Text(
-            S.aboutVersion(S.appName, appVersion),
-            key: const ValueKey('about-version'),
-            style: boldStyle(t.ink, 17),
+          Row(
+            children: [
+              const MaqasLogo(key: ValueKey('about-logo'), size: 64),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(S.aboutTitle, style: displayStyle(t.ink, 28)),
+                    const SizedBox(height: 4),
+                    Text(
+                      S.aboutVersion(S.appName, appVersion),
+                      key: const ValueKey('about-version'),
+                      style: boldStyle(t.ink, 17),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           if (contact.isNotEmpty) ...[
             const SizedBox(height: 10),

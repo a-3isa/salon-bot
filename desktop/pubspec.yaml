@@ -40,6 +40,8 @@ hooks:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/brand/maqas-icon-512.png
   fonts:
     - family: Lalezar
       fonts:

@@ -676,6 +676,7 @@ void main() {
       await tester.pump();
       expect(find.text(S.aboutTitle), findsOneWidget);
       expect(find.text(S.aboutVersion(S.appName, appVersion)), findsOneWidget);
+      expect(_key('about-logo'), findsOneWidget);
       expect(find.text(S.aboutContact), findsNothing);
       expect(_key('about-contact-label'), findsNothing);
       expect(

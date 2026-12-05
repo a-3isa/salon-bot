@@ -13,6 +13,7 @@ import '../../strings.dart';
 import '../money/money_widgets.dart';
 import '../theme.dart';
 import '../widgets/field.dart';
+import '../widgets/maqas_logo.dart';
 import '../widgets/sign_button.dart';
 
 /// Asks Windows for a license file and returns its text, or null when the
@@ -295,6 +296,11 @@ class _LicenseScreenState extends State<LicenseScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: MaqasLogo(key: ValueKey('li-logo'), size: 88),
+                  ),
+                  const SizedBox(height: 14),
                   Text(S.liTitle, style: displayStyle(t.ink, 48)),
                   const SizedBox(height: 6),
                   Text(S.liHint, style: boldStyle(t.ink, 19)),
