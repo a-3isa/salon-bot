@@ -19,8 +19,9 @@ const _nl = '\n';
 const _otherKey = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=';
 
 void main() {
-  test('the throw-away public key in the code is the one the check knows', () {
-    expect(throwawayPublicKey, licensePublicKeyBase64);
+  test('the key in the code is the owner\'s real key, not the throw-away one', () {
+    expect(licensePublicKeyBase64, isNot(throwawayPublicKey));
+    expect(licensePublicKeyBase64, hasLength(44));
   });
 
   test('a real key and real names pass', () {
