@@ -11,6 +11,7 @@ import 'core/app_paths.dart';
 import 'data/settings_repo.dart';
 import 'db/key_store.dart';
 import 'db/open_db.dart';
+import 'security/free_license.dart';
 import 'security/license.dart';
 import 'ui/app.dart';
 import 'ui/settings/backup_file_picker.dart';
@@ -155,6 +156,8 @@ Future<void> main() async {
     LicenseGate(
       licenseFile: AppFiles(folder).license,
       machineId: pc,
+      // A free build (MAQAS_FREE) runs without a license file.
+      fallback: freeEdition ? freeLicense(pc, DateTime.now().toUtc()) : null,
       openApp: (license) => _openApp(folder, license, pc),
       failed: (e, license) => StartFailed(
         error: e,

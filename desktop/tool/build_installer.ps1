@@ -6,7 +6,10 @@
 # the Visual C++ runtime dlls next to the exe -> Inno Setup compiler.
 # Needs Inno Setup 6 (ISCC.exe). Output: installer\Output\Maqas-Setup.exe
 param(
-  [Parameter(Mandatory = $true)][string]$Defines
+  [Parameter(Mandatory = $true)][string]$Defines,
+  # A build that starts WITHOUT a license file (offline edition, no signed
+  # license needed). Setup is named Maqas-Free-Setup.exe.
+  [switch]$Free
 )
 $ErrorActionPreference = 'Stop'
 
@@ -18,7 +21,9 @@ dart run tool/check_release.dart $Defines
 if ($LASTEXITCODE -ne 0) { throw 'Release check failed. Fix it first.' }
 
 # 2. Build the app.
-flutter build windows --release "--dart-define-from-file=$Defines"
+$extra = @()
+if ($Free) { $extra += '--dart-define=MAQAS_FREE=true' }
+flutter build windows --release "--dart-define-from-file=$Defines" @extra
 if ($LASTEXITCODE -ne 0) { throw 'flutter build failed.' }
 $release = (Resolve-Path 'build\windows\x64\runner\Release').Path
 
@@ -39,8 +44,9 @@ $iscc = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 not found. Install it from https://jrsoftware.org/isdl.php' }
 
-& $iscc "/DAppVersion=$ver" "/DSourceDir=$release" 'installer\maqas.iss'
+$outName = if ($Free) { 'Maqas-Free-Setup' } else { 'Maqas-Setup' }
+& $iscc "/DAppVersion=$ver" "/DSourceDir=$release" "/DOutputName=$outName" 'installer\maqas.iss'
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }
 
 Write-Host ''
-Write-Host "Done: $((Resolve-Path 'installer\Output\Maqas-Setup.exe').Path)"
+Write-Host "Done: $((Resolve-Path "installer\Output\$outName.exe").Path)"

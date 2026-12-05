@@ -54,7 +54,13 @@ class LicenseGate extends StatefulWidget {
     this.publicKey,
     this.theme = 'signboard',
     this.contact,
+    this.fallback,
   });
+
+  /// The license to run on when there is no good signed license file (a free
+  /// build). Null in a normal build: then only the license screen shows. A
+  /// good signed file always wins over it.
+  final License? fallback;
 
   /// Where the license lives (`license.json` in the app's folder).
   final File licenseFile;
@@ -109,7 +115,7 @@ class _LicenseGateState extends State<LicenseGate> {
       publicKey: widget.publicKey,
     );
     if (!mounted) return;
-    final license = r.license;
+    final license = r.license ?? widget.fallback;
     if (license != null) {
       final why = await _open(license);
       if (why != null && mounted) setState(() => _message = why);

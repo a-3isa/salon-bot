@@ -17,6 +17,9 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
+#ifndef OutputName
+  #define OutputName "Maqas-Setup"
+#endif
 #ifndef SourceDir
   #error SourceDir is not set. Run tool\build_installer.ps1.
 #endif
@@ -37,7 +40,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
-OutputBaseFilename=Maqas-Setup
+OutputBaseFilename={#OutputName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

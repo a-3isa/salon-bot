@@ -20,6 +20,7 @@ import 'package:salon_desk/printing/receipt_printer.dart' show PrintResult;
 import 'package:salon_desk/printing/slip_sheet.dart';
 import 'package:salon_desk/security/admin_lock.dart';
 import 'package:salon_desk/db/key_store.dart';
+import 'package:salon_desk/security/free_license.dart';
 import 'package:salon_desk/security/license.dart';
 import 'package:salon_desk/security/signing.dart';
 import 'package:salon_desk/strings.dart';
@@ -222,6 +223,7 @@ void main() {
       String theme = 'signboard',
       Size size = const Size(1366, 768),
       List<String>? contact,
+      License? fallback,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -248,6 +250,7 @@ void main() {
           publicKey: pub,
           theme: theme,
           contact: contact,
+          fallback: fallback,
           pickText: pick ?? () async => null,
           openApp:
               open ??
@@ -291,6 +294,30 @@ void main() {
         expect(licenseFile().existsSync(), isFalse);
       },
     );
+
+    testWidgets('a free build opens with no license file, on the offline '
+        'edition and the salon id made from the PC number', (tester) async {
+      await pumpGate(tester, fallback: freeLicense(_pc, DateTime.utc(2026, 12, 5)));
+      expect(_key('license-screen'), findsNothing);
+      expect(find.text('APP-OPENED ${freeTenantId(_pc)} offline'), findsOne);
+      expect(licenseFile().existsSync(), isFalse);
+    });
+
+    testWidgets('a good signed license still wins over the free one', (
+      tester,
+    ) async {
+      licenseFile().writeAsStringSync(await licenseText(edition: 'online'));
+      await pumpGate(tester, fallback: freeLicense(_pc, DateTime.utc(2026, 12, 5)));
+      expect(find.text('APP-OPENED tenant-77 online'), findsOne);
+    });
+
+    test('the free license is offline, unnamed and tied to the PC number', () {
+      final l = freeLicense(_pc, DateTime.utc(2026, 12, 5));
+      expect(l.edition, 'offline');
+      expect(l.salonName, '');
+      expect(l.machineId, _pc);
+      expect(l.tenantId, 'free-$_pc');
+    });
 
     // Only fake contact details here: this repo is public.
     const fakeContact = ['Ahmed 0100 000 0000', 'test@example.com'];
