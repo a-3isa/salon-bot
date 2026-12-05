@@ -58,8 +58,8 @@ flutter:
 msix_config:
   # "Salon Desk" is a working name: needs the owner's product name.
   display_name: Salon Desk
-  # Shown as the publisher in the installer. Needs the owner's name.
-  publisher_display_name: OWNER NAME HERE
+  # Shown as the publisher in the installer.
+  publisher_display_name: Ahmed Eisa
   # Decide before the first customer install: changing this later makes a
   # different app to Windows, with no upgrade path from the old one.
   identity_name: SalonDesk.Offline
@@ -75,9 +75,9 @@ msix_config:
   # line, see README.md):
   # certificate_path: D:/keys/owner-certificate.pfx
   #
-  # The publisher is read from the certificate. Set it only when it is not
-  # signed here, and it must then be exactly the certificate subject:
-  # publisher: CN=OWNER NAME HERE
+  # The publisher must be exactly the subject of the signing certificate
+  # (make the certificate with -Subject "CN=Ahmed Eisa", see README.md):
+  publisher: CN=Ahmed Eisa
   #
   # Never let the tool put a certificate into this PC's trusted list.
   install_certificate: false

@@ -38,9 +38,10 @@ PC. Restore a backup if old test data is needed.
 
 **Step 0, before any build for a customer:** `dart run tool/check_release.dart`
 must print OK. It fails while the throw-away license key is still in
-`lib/security/public_key.dart` or while `display_name`,
-`publisher_display_name` or `identity_name` in `pubspec.yaml` are still the
-placeholders. It only reads the project; no private key is ever involved.
+`lib/security/public_key.dart` or while `publisher_display_name` in
+`pubspec.yaml` is still the placeholder (the product name "Salon Desk" and
+its identity `SalonDesk.Offline` are decided). It only reads the project; no
+private key is ever involved.
 
 You need Flutter and Visual Studio with the "Desktop development with C++"
 part, on Windows.
@@ -61,8 +62,11 @@ the `signtool` program). The certificate is yours: keep it outside the project
 folder. Git ignores `*.pfx`, `*.cer`, `*.key` and `*.msix`, but do not rely on
 that: never copy them into the project.
 
-1. In `pubspec.yaml`, block `msix_config`, set `publisher_display_name` to your
-   name. Check `display_name` (the product name).
+1. In `pubspec.yaml`, block `msix_config`, `publisher_display_name` is
+   "Ahmed Eisa" and `publisher` is `CN=Ahmed Eisa`. The certificate subject
+   must be exactly `CN=Ahmed Eisa`
+   (`New-SelfSignedCertificate -Subject "CN=Ahmed Eisa" ...`), or Windows
+   refuses the installer.
 2. Run (the part after `--certificate-password` is the password of your
    certificate, typed by you each time; do not write it into any file):
 
@@ -224,8 +228,8 @@ these.
 
 | What | Why | State |
 |---|---|---|
-| Product name | Shown in the installer and the window; `display_name` and `identity_name` in `pubspec.yaml` | Needs the owner's product name ("Salon Desk" is a placeholder). Decide before the first customer install: changing `identity_name` later makes a different app with no upgrade path |
-| Publisher name | `publisher_display_name` in `pubspec.yaml` | Needs the owner's name |
+| Product name | Shown in the installer and the window; `display_name` and `identity_name` in `pubspec.yaml` | Decided: "Salon Desk", identity `SalonDesk.Offline`. It cannot change after the first customer install: changing `identity_name` later makes a different app with no upgrade path |
+| Publisher name | `publisher_display_name` and `publisher` in `pubspec.yaml` | Decided: Ahmed Eisa (certificate subject `CN=Ahmed Eisa`) |
 | Signing certificate (`.pfx`) | Signs the installer. A self-made one works, since you do every setup | Needs the owner |
 | Real 80 mm printer | The by-hand printer check (step 7 above) | Needs the owner |
 | Real license key | Run `make_keys` once and paste the public key into `lib/security/public_key.dart` | Needs the owner |

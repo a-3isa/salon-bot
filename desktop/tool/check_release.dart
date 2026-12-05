@@ -14,11 +14,14 @@ import 'package:salon_desk/security/public_key.dart';
 /// made for it, so a build that still carries it cannot be sold.
 const throwawayPublicKey = '1gKL03gTggKoGoMc9un00S0lUploIT5uTwCZ2sk1Dms=';
 
-/// The names that are placeholders in pubspec.yaml until the owner decides.
-const _placeholders = {
-  'display_name': 'Salon Desk',
+/// The names msix_config must carry. A value is the placeholder text that
+/// still blocks a release; null means the owner decided the name (the
+/// product name "Salon Desk" and its identity SalonDesk.Offline), so it only
+/// has to be there.
+const _placeholders = <String, String?>{
+  'display_name': null,
   'publisher_display_name': 'OWNER NAME HERE',
-  'identity_name': 'SalonDesk.Offline',
+  'identity_name': null,
 };
 
 /// The `key: value` lines (two-space indent, not commented) of the
@@ -74,7 +77,7 @@ List<String> checkRelease({
   final fields = msixFields(pubspec);
   _placeholders.forEach((key, placeholder) {
     final v = fields[key];
-    if (v == null || v.isEmpty || v == placeholder) {
+    if (v == null || v.isEmpty || (placeholder != null && v == placeholder)) {
       problems.add(
         'msix_config $key in pubspec.yaml is '
         '${v == null || v.isEmpty ? 'missing' : 'still "$placeholder"'}. '

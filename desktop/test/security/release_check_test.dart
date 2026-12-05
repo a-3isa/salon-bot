@@ -34,12 +34,18 @@ void main() {
     expect(p.single, contains('public key'));
   });
 
-  test('every placeholder name fails, each on its own', () {
+  test('the placeholder publisher name fails; the decided product name passes', () {
     final cases = {
-      'display_name: Salon Desk': 'display_name',
       'publisher_display_name: OWNER NAME HERE': 'publisher_display_name',
-      'identity_name: SalonDesk.Offline': 'identity_name',
     };
+    for (final ok in ['display_name: Salon Desk', 'identity_name: SalonDesk.Offline']) {
+      final key = ok.split(':').first;
+      final text = _good
+          .split('\n')
+          .map((l) => l.trimLeft().startsWith('$key:') ? '  $ok' : l)
+          .join('\n');
+      expect(checkRelease(publicKey: _otherKey, pubspec: text), isEmpty, reason: ok);
+    }
     for (final e in cases.entries) {
       final key = e.key.split(':').first;
       final text = _good
@@ -58,28 +64,26 @@ void main() {
         .map((l) => l.trimLeft().startsWith('$key:') ? '  $key: $value' : l)
         .join(_nl);
     for (final v in [
-      '"Salon Desk"',
-      "'Salon Desk'",
-      '"Salon Desk" # change me',
-      'Salon Desk # change me',
+      '"OWNER NAME HERE"',
+      "'OWNER NAME HERE'",
+      '"OWNER NAME HERE" # change me',
+      'OWNER NAME HERE # change me',
     ]) {
       final p = checkRelease(
         publicKey: _otherKey,
-        pubspec: put('display_name', v),
+        pubspec: put('publisher_display_name', v),
       );
       expect(p, hasLength(1), reason: v);
-      expect(p.single, contains('display_name'), reason: v);
+      expect(p.single, contains('publisher_display_name'), reason: v);
     }
-    final id = checkRelease(
-      publicKey: _otherKey,
-      pubspec: put('identity_name', '"SalonDesk.Offline"'),
+    // The decided product name, quoted, passes.
+    expect(
+      checkRelease(
+        publicKey: _otherKey,
+        pubspec: put('display_name', '"Salon Desk"'),
+      ),
+      isEmpty,
     );
-    expect(id.single, contains('identity_name'));
-    final owner = checkRelease(
-      publicKey: _otherKey,
-      pubspec: put('publisher_display_name', "'OWNER NAME HERE'"),
-    );
-    expect(owner.single, contains('publisher_display_name'));
     // An empty quoted value is missing.
     final empty = checkRelease(
       publicKey: _otherKey,
@@ -125,7 +129,8 @@ void main() {
       publicKey: throwawayPublicKey,
       pubspec: 'msix_config:\n  display_name: Salon Desk\n',
     );
-    expect(p.length, 4);
+    // The throw-away key, plus publisher_display_name and identity_name missing.
+    expect(p.length, 3);
   });
 
   test('the real pubspec has the three msix names the check reads', () {
