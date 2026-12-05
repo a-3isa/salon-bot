@@ -70,12 +70,46 @@ part, on Windows.
 Before a real build, put in your own license key (see "License" below). The key
 that is in the code now is a throw-away one: no license can be made for it.
 
-## Build the installer
+## Build the installer (normal setup .exe)
 
-You need the signing certificate (a `.pfx` file) and the Windows SDK (it has
-the `signtool` program). The certificate is yours: keep it outside the project
-folder. Git ignores `*.pfx`, `*.cer`, `*.key` and `*.msix`, but do not rely on
-that: never copy them into the project.
+This is the installer to give customers now. It is a normal `Maqas-Setup.exe`
+(Inno Setup): double-click, Next, Next, done. No certificate has to be
+trusted on the customer PC. It installs per user (no administrator password),
+adds a Start menu entry and an optional desktop shortcut, and carries the
+Visual C++ runtime dlls so a clean PC can run it.
+
+**Data is safe:** the customer's data is in `%USERPROFILE%\Maqas`. The setup
+script never lists that folder, so uninstalling or updating removes only the
+program folder (`installer\maqas.iss` says so at the top; do not add a delete
+line for it).
+
+**Not signed yet:** the first time a customer runs the setup, Windows
+SmartScreen may show "Windows protected your PC". Click "More info", then
+"Run anyway". A code-signing certificate removes that warning; it is a later
+step and changes only one line in `installer\maqas.iss`.
+
+Needs Inno Setup 6 (free, https://jrsoftware.org/isdl.php, or
+`winget install JRSoftware.InnoSetup`). Then, in the `desktop` folder:
+
+    powershell -File tool\build_installer.ps1 -Defines C:\Users\user\SalonDeskKeys\build_defines.json
+
+It runs the release check, builds the app with the contact compiled in, copies
+the runtime dlls, and compiles the setup. The result is
+`installer\Output\Maqas-Setup.exe` (git ignores it). For a new version, raise
+`version` in `pubspec.yaml` and `appVersion` in `lib/backup/backup_service.dart`.
+
+Test it on a PC (or the same PC): install, start, make a license (see
+"License"), add some data, uninstall, check that `%USERPROFILE%\Maqas` is
+still there with `salon.db`, install again and see the data.
+
+## Alternative: MSIX package (not used now)
+
+The MSIX route needs a signing certificate that every customer PC must trust,
+so it is set aside until a real certificate exists. The notes stay here in case
+it comes back. You need the signing certificate (a `.pfx` file) and the
+Windows SDK (it has the `signtool` program). The certificate is yours: keep it
+outside the project folder. Git ignores `*.pfx`, `*.cer`, `*.key` and
+`*.msix`, but do not rely on that: never copy them into the project.
 
 1. In `pubspec.yaml`, block `msix_config`, `publisher_display_name` is
    "Ahmed Eisa" and `publisher` is `CN=Ahmed Eisa`. The certificate subject
