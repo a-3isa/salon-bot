@@ -1,0 +1,69 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# The owner's private signing key (tool/make_keys.dart) must never be committed.
+*.key
+
+# The owner's installer signing certificate must never be committed.
+*.pfx
+*.p12
+*.cer
+*.crt
+*.pem
+*.msix
+
+# The root .gitignore hides backup/ (customer data dumps). The app's own backup
+# source and its tests are code, not data.
+!/lib/backup/
+!/test/backup/
+
+# Backup files and the databases they hold are customer data.
+*.sbk
+*.db
+*.db.replaced-*
+salon.db.replaced-*
+*.db-wal
+*.db-shm
