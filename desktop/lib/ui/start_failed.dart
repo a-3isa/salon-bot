@@ -28,9 +28,15 @@ class StartRestore {
 /// True for the errors where restoring a backup is the way out: the key does
 /// not open the file (a new PC, a changed Windows password), the key file
 /// cannot be unlocked, or the file is damaged. Not for a newer app's file
-/// (update the app) or another salon's file (put the right license in).
+/// (update the app) or another salon's file (put the right license in). Of
+/// the SQLite errors only "not a database" (26) and "corrupt" (11) count:
+/// a full disk, a busy or read-only file, an I/O error or a failed migration
+/// is not mended by replacing the data, so those get the plain failure screen.
 bool offersRestore(Object error) =>
-    error is WrongKey || error is KeyUnreadable || error is raw.SqliteException;
+    error is WrongKey ||
+    error is KeyUnreadable ||
+    (error is raw.SqliteException &&
+        (error.resultCode == 26 || error.resultCode == 11));
 
 /// Shown when the database (or the setup state) cannot be read. It never
 /// touches the data. With a [restore] and an error that a backup can mend, it

@@ -545,6 +545,10 @@ class BackupService {
   /// screen then: the restart message must still be shown at its end.
   bool get restoring => _restoring;
 
+  /// True once a restore closed the database (after [RestoreResult.ok] or
+  /// [RestoreResult.failedRestartNeeded]). The app can only be closed then.
+  bool get dbClosed => _dbClosed;
+
   /// What the last attempt of this run came to (null: none yet). A refused
   /// "busy" attempt does not count. The warning strip of the shell reads it.
   BackupOutcome? get lastOutcome => _lastOutcome;

@@ -36,9 +36,25 @@ Map<String, String> msixFields(String pubspec) {
       break;
     }
     final m = RegExp(r'^  ([A-Za-z_]+):\s*(.*?)\s*$').firstMatch(line);
-    if (m != null) out[m.group(1)!] = m.group(2)!;
+    if (m != null) out[m.group(1)!] = yamlValue(m.group(2)!);
   }
   return out;
+}
+
+/// A YAML scalar as plain text: matching single or double quotes are taken
+/// off, and a trailing `# comment` is dropped, so `"Salon Desk" # x` and
+/// `Salon Desk` are the same value.
+String yamlValue(String raw) {
+  final v = raw.trim();
+  if (v.isEmpty) return '';
+  final q = v[0];
+  if (q == '"' || q == "'") {
+    final end = v.indexOf(q, 1);
+    if (end > 0) return v.substring(1, end);
+    return v.substring(1);
+  }
+  final hash = v.indexOf(RegExp(r'\s#'));
+  return (hash >= 0 ? v.substring(0, hash) : v).trim();
 }
 
 /// What still blocks a release (empty: nothing). Pure: the caller gives the

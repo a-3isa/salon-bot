@@ -15,6 +15,7 @@ msix_config:
   install_certificate: false
 ''';
 
+const _nl = '\n';
 const _otherKey = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=';
 
 void main() {
@@ -48,6 +49,50 @@ void main() {
       expect(p, hasLength(1), reason: e.key);
       expect(p.single, contains(e.value));
     }
+  });
+
+  test('quotes and a trailing comment do not hide a placeholder', () {
+    String put(String key, String value) => _good
+        .split(_nl)
+        .map((l) => l.trimLeft().startsWith('$key:') ? '  $key: $value' : l)
+        .join(_nl);
+    for (final v in [
+      '"Salon Desk"',
+      "'Salon Desk'",
+      '"Salon Desk" # change me',
+      'Salon Desk # change me',
+    ]) {
+      final p = checkRelease(
+        publicKey: _otherKey,
+        pubspec: put('display_name', v),
+      );
+      expect(p, hasLength(1), reason: v);
+      expect(p.single, contains('display_name'), reason: v);
+    }
+    final id = checkRelease(
+      publicKey: _otherKey,
+      pubspec: put('identity_name', '"SalonDesk.Offline"'),
+    );
+    expect(id.single, contains('identity_name'));
+    final owner = checkRelease(
+      publicKey: _otherKey,
+      pubspec: put('publisher_display_name', "'OWNER NAME HERE'"),
+    );
+    expect(owner.single, contains('publisher_display_name'));
+    // An empty quoted value is missing.
+    final empty = checkRelease(
+      publicKey: _otherKey,
+      pubspec: put('display_name', '""'),
+    );
+    expect(empty.single, contains('missing'));
+    // Quoted real names pass.
+    expect(
+      checkRelease(
+        publicKey: _otherKey,
+        pubspec: put('display_name', '"Barber Pro"'),
+      ),
+      isEmpty,
+    );
   });
 
   test('a missing or empty name fails', () {

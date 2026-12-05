@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salon_desk/backup/backup_service.dart';
 import 'package:salon_desk/data/settings_repo.dart';
+import 'package:salon_desk/security/admin_lock.dart';
 import 'package:salon_desk/strings.dart';
 import 'package:salon_desk/ui/providers.dart';
 import 'package:salon_desk/ui/settings/backup_panel.dart';
@@ -194,6 +195,37 @@ void main() {
     await _tap(tester, _key('bk-exit'));
     expect(h.backup.exits, 1);
   });
+
+  for (final answer in [RestoreResult.ok, RestoreResult.failedRestartNeeded]) {
+    testWidgets('the idle lock leaves the restart message on screen after a '
+        'restore ($answer)', (tester) async {
+      final h = await pumpApp(
+        tester,
+        overrides: [
+          backupFilePickerProvider.overrideWithValue(
+            () async => r'C:\b\salon-1.sbk',
+          ),
+        ],
+      );
+      h.backup.restoreAnswer = answer;
+      await _openSettings(tester);
+      await _tap(tester, _key('bk-restore'));
+      await _type(tester, 'bk-code', 'ABCDE-FGHJK-LMNPQ-RSTUV');
+      await _tap(tester, _key('bk-confirm'));
+      await _password(tester, testPassword);
+      expect(_key('restart-dialog'), findsOneWidget);
+      expect(h.backup.restoring, isFalse);
+
+      // Five minutes and a second of no use: the lock fires.
+      h.clock.now = h.clock.now.add(const Duration(minutes: 5, seconds: 1));
+      await tester.pump(const Duration(seconds: 6));
+      await settleApp(tester);
+      expect(h.lock.isOpen(AdminScope.settings), isFalse);
+      // The database is closed: the message stays until the app is closed.
+      expect(_key('restart-dialog'), findsOneWidget);
+      expect(h.backup.exits, 0);
+    });
+  }
 
   testWidgets('the restore box shows the date of the backup and says what '
       'is lost', (tester) async {

@@ -91,6 +91,10 @@ class FakeBackupService implements BackupService {
   @override
   bool restoring = false;
 
+  /// Set once a restore closed the database (ok, or failed after the swap).
+  @override
+  bool dbClosed = false;
+
   /// What [backupDate] answers (null: the file is not a backup).
   DateTime? dateAnswer = DateTime.utc(2026, 12, 1, 10, 30);
 
@@ -107,6 +111,10 @@ class FakeBackupService implements BackupService {
       await gate?.future;
     } finally {
       restoring = false;
+    }
+    if (restoreAnswer == RestoreResult.ok ||
+        restoreAnswer == RestoreResult.failedRestartNeeded) {
+      dbClosed = true;
     }
     return restoreAnswer;
   }

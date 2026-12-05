@@ -154,7 +154,10 @@ void main() {
       final mendable = <Object>[
         WrongKey(),
         KeyUnreadable('db', 'x'),
+        // 11 corrupt, 26 not a database, and an extended code of 11.
         raw.SqliteException(extendedResultCode: 11, message: 'malformed'),
+        raw.SqliteException(extendedResultCode: 26, message: 'not a db'),
+        raw.SqliteException(extendedResultCode: 779, message: 'corrupt index'),
       ];
       for (final e in mendable) {
         await start(tester, error: e);
@@ -164,6 +167,11 @@ void main() {
         NewerSchema(2, 1),
         WrongTenant(expected: 'a', found: 'b'),
         StateError('x'),
+        // Disk full (13), busy (5), I/O error (10, and extended 266), read
+        // only (8), locked (6), no permission (3), a plain error (1: a
+        // failed migration) and a full disk with an extended code (3338).
+        for (final code in [13, 5, 10, 266, 8, 6, 3, 1, 3338])
+          raw.SqliteException(extendedResultCode: code, message: 'code $code'),
       ];
       for (final e in others) {
         await start(tester, error: e);

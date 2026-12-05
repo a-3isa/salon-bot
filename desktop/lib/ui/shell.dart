@@ -152,8 +152,11 @@ class _AppShellState extends ConsumerState<AppShell> {
     // day, service and staff forms, a receipt): none may keep amounts on the
     // screen or save after the lock.
     // A restore that is running keeps its box: its end shows the restart
-    // message, and the box holds no amounts.
-    if (!_backup.restoring) Navigator.of(context).popUntil((r) => r.isFirst);
+    // message, and the box holds no amounts. After a restore closed the
+    // database the restart message stays too: it is the only way forward.
+    if (!_backup.restoring && !_backup.dbClosed) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    }
     // The payment screen goes too, or it would show again over the lock.
     if (_tab != _Tab.bookings || _paying) {
       setState(() {
