@@ -322,3 +322,12 @@ a cancel, an expense, an advance, salaries, closing the day, a backup and a
 restore, with every expected number worked out by hand in the file. Run it with
 `flutter test integration_test -d windows` (it opens the app window for a few
 seconds). Its backup uses a cheap key cost on purpose.
+
+## Logo
+
+Yellow scissors on a cobalt tile (the app's own colors). Files in `assets/brand`:
+`maqas-icon.svg` (master), `maqas-icon-512.png`, `maqas-logo.png` (icon + مقص +
+MAQAS, for light backgrounds). The Windows icon is
+`windows/runner/resources/app_icon.ico` (16 to 256 px), used by the program, the
+window and the setup. To change the logo, edit the SVG, render it to PNG, and
+rebuild the `.ico` from it.
