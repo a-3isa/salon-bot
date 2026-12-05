@@ -19,10 +19,13 @@ const _nl = '\n';
 const _otherKey = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=';
 
 void main() {
-  test('the key in the code is the owner\'s real key, not the throw-away one', () {
-    expect(licensePublicKeyBase64, isNot(throwawayPublicKey));
-    expect(licensePublicKeyBase64, hasLength(44));
-  });
+  test(
+    'the key in the code is the owner\'s real key, not the throw-away one',
+    () {
+      expect(licensePublicKeyBase64, isNot(throwawayPublicKey));
+      expect(licensePublicKeyBase64, hasLength(44));
+    },
+  );
 
   test('a real key and real names pass', () {
     expect(checkRelease(publicKey: _otherKey, pubspec: _good), isEmpty);
@@ -34,29 +37,39 @@ void main() {
     expect(p.single, contains('public key'));
   });
 
-  test('the placeholder publisher name fails; the decided product name passes', () {
-    final cases = {
-      'publisher_display_name: OWNER NAME HERE': 'publisher_display_name',
-    };
-    for (final ok in ['display_name: Salon Desk', 'identity_name: SalonDesk.Offline']) {
-      final key = ok.split(':').first;
-      final text = _good
-          .split('\n')
-          .map((l) => l.trimLeft().startsWith('$key:') ? '  $ok' : l)
-          .join('\n');
-      expect(checkRelease(publicKey: _otherKey, pubspec: text), isEmpty, reason: ok);
-    }
-    for (final e in cases.entries) {
-      final key = e.key.split(':').first;
-      final text = _good
-          .split('\n')
-          .map((l) => l.trimLeft().startsWith('$key:') ? '  ${e.key}' : l)
-          .join('\n');
-      final p = checkRelease(publicKey: _otherKey, pubspec: text);
-      expect(p, hasLength(1), reason: e.key);
-      expect(p.single, contains(e.value));
-    }
-  });
+  test(
+    'the placeholder publisher name fails; the decided product name passes',
+    () {
+      final cases = {
+        'publisher_display_name: OWNER NAME HERE': 'publisher_display_name',
+      };
+      for (final ok in [
+        'display_name: Salon Desk',
+        'identity_name: SalonDesk.Offline',
+      ]) {
+        final key = ok.split(':').first;
+        final text = _good
+            .split('\n')
+            .map((l) => l.trimLeft().startsWith('$key:') ? '  $ok' : l)
+            .join('\n');
+        expect(
+          checkRelease(publicKey: _otherKey, pubspec: text),
+          isEmpty,
+          reason: ok,
+        );
+      }
+      for (final e in cases.entries) {
+        final key = e.key.split(':').first;
+        final text = _good
+            .split('\n')
+            .map((l) => l.trimLeft().startsWith('$key:') ? '  ${e.key}' : l)
+            .join('\n');
+        final p = checkRelease(publicKey: _otherKey, pubspec: text);
+        expect(p, hasLength(1), reason: e.key);
+        expect(p.single, contains(e.value));
+      }
+    },
+  );
 
   test('quotes and a trailing comment do not hide a placeholder', () {
     String put(String key, String value) => _good
@@ -164,5 +177,103 @@ void main() {
     );
     expect(out2.toString(), contains('ready'));
     expect(err2.toString(), isEmpty);
+  });
+
+  group('the build defines file', () {
+    // Only fake contact details here: this repo is public.
+    const good = '{"MAQAS_CONTACT": "Ahmed 0100 000 0000\\ntest@example.com"}';
+
+    test('a JSON with a contact line is good', () {
+      expect(checkDefines(good), isEmpty);
+      // The two characters backslash and n also split lines.
+      expect(checkDefines(r'{"MAQAS_CONTACT": "a\\nb"}'), isEmpty);
+      // Other defines may be there.
+      expect(
+        checkDefines('{"OTHER": 1, "MAQAS_CONTACT": "test@example.com"}'),
+        isEmpty,
+      );
+    });
+
+    test('not JSON, not an object, no key, not text or no line all fail', () {
+      for (final bad in [
+        '',
+        'not json',
+        '[1, 2]',
+        '"text"',
+        '{}',
+        '{"MAQAS_CONTACT": 5}',
+        '{"MAQAS_CONTACT": null}',
+        '{"MAQAS_CONTACT": ""}',
+        '{"MAQAS_CONTACT": "   "}',
+        r'{"MAQAS_CONTACT": "\\n \\n"}',
+        '{"maqas_contact": "test@example.com"}',
+      ]) {
+        final p = checkDefines(bad);
+        expect(p, hasLength(1), reason: bad);
+        // The message never carries the contact text.
+        expect(p.single, isNot(contains('example.com')), reason: bad);
+      }
+    });
+
+    test('without the file a clean run passes with a warning', () {
+      final out = StringBuffer(), err = StringBuffer();
+      expect(
+        runCheck(publicKey: _otherKey, pubspec: _good, out: out, err: err),
+        0,
+      );
+      expect(out.toString(), contains('WARNING'));
+      expect(out.toString(), contains('contact was not checked'));
+      expect(err.toString(), isEmpty);
+    });
+
+    test('with a good file a clean run passes with no warning', () {
+      final out = StringBuffer(), err = StringBuffer();
+      expect(
+        runCheck(
+          publicKey: _otherKey,
+          pubspec: _good,
+          out: out,
+          err: err,
+          defines: (path: 'C:/x/build_defines.json', text: good),
+        ),
+        0,
+      );
+      expect(out.toString(), isNot(contains('WARNING')));
+      expect(out.toString() + err.toString(), isNot(contains('example.com')));
+    });
+
+    test('with a bad or unreadable file the run fails', () {
+      for (final text in ['{"MAQAS_CONTACT": ""}', 'oops', null]) {
+        final out = StringBuffer(), err = StringBuffer();
+        expect(
+          runCheck(
+            publicKey: _otherKey,
+            pubspec: _good,
+            out: out,
+            err: err,
+            defines: (path: 'C:/x/build_defines.json', text: text),
+          ),
+          1,
+          reason: '$text',
+        );
+        expect(err.toString(), contains('NOT ready'));
+      }
+    });
+
+    test('the defines problems come with the other problems', () {
+      final err = StringBuffer();
+      expect(
+        runCheck(
+          publicKey: throwawayPublicKey,
+          pubspec: _good,
+          out: StringBuffer(),
+          err: err,
+          defines: (path: 'p', text: '{}'),
+        ),
+        1,
+      );
+      expect(err.toString(), contains('public key'));
+      expect(err.toString(), contains('MAQAS_CONTACT'));
+    });
   });
 }

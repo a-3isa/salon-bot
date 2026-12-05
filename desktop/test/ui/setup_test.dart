@@ -221,6 +221,7 @@ void main() {
       Future<Widget> Function(License)? open,
       String theme = 'signboard',
       Size size = const Size(1366, 768),
+      List<String>? contact,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -246,6 +247,7 @@ void main() {
           machineId: _pc,
           publicKey: pub,
           theme: theme,
+          contact: contact,
           pickText: pick ?? () async => null,
           openApp:
               open ??
@@ -289,6 +291,83 @@ void main() {
         expect(licenseFile().existsSync(), isFalse);
       },
     );
+
+    // Only fake contact details here: this repo is public.
+    const fakeContact = ['Ahmed 0100 000 0000', 'test@example.com'];
+
+    testWidgets('the contact lines show under the PC number, as plain '
+        'selectable text', (tester) async {
+      await pumpGate(
+        tester,
+        contact: const [...fakeContact, '<b>no markup</b>'],
+      );
+      expect(_key('li-contact-label'), findsOneWidget);
+      expect(find.text(S.liContact), findsOneWidget);
+      expect(find.text('Ahmed 0100 000 0000'), findsOneWidget);
+      expect(find.text('test@example.com'), findsOneWidget);
+      // Markup is shown as it is, never interpreted.
+      expect(find.text('<b>no markup</b>'), findsOneWidget);
+      expect(find.byType(SelectableText), findsNWidgets(3));
+      // Under the PC number, and the number and the copy button stay.
+      expect(
+        tester.getTopLeft(_key('li-contact-0')).dy,
+        greaterThan(tester.getBottomLeft(_key('li-machine')).dy),
+      );
+      expect(find.text(_pc), findsOneWidget);
+      expect(_key('li-copy'), findsOneWidget);
+    });
+
+    testWidgets('a default build (no define) shows no contact label', (
+      tester,
+    ) async {
+      await pumpGate(tester);
+      expect(_key('license-screen'), findsOneWidget);
+      expect(_key('li-contact-label'), findsNothing);
+      expect(find.text(S.liContact), findsNothing);
+      expect(find.byType(SelectableText), findsNothing);
+    });
+
+    testWidgets('an empty list shows no label', (tester) async {
+      await pumpGate(tester, contact: const []);
+      expect(_key('li-contact-label'), findsNothing);
+    });
+
+    testWidgets('the contact lines also show on the screen for a license of '
+        'another salon', (tester) async {
+      licenseFile().writeAsStringSync(await licenseText(tenant: 'salon-B'));
+      await pumpGate(
+        tester,
+        contact: fakeContact,
+        open: (l) async =>
+            throw WrongTenant(expected: 'salon-A', found: l.tenantId),
+      );
+      expect(_key('license-screen'), findsOneWidget);
+      expect(find.textContaining(S.liWrongSalon), findsOneWidget);
+      expect(find.text(S.liContact), findsOneWidget);
+      expect(find.text('Ahmed 0100 000 0000'), findsOneWidget);
+    });
+
+    for (final theme in SignTheme.names) {
+      testWidgets('4 long contact lines fit at 1440 by 900 in the $theme '
+          'theme: the PC number and the copy button stay on screen', (
+        tester,
+      ) async {
+        await pumpGate(
+          tester,
+          theme: theme,
+          size: const Size(1440, 900),
+          contact: [for (var i = 0; i < 4; i++) 'ا${'م' * 199}'],
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SelectableText), findsNWidgets(4));
+        const screen = Rect.fromLTWH(0, 0, 1440, 900);
+        for (final k in ['li-machine', 'li-copy']) {
+          final r = tester.getRect(_key(k));
+          expect(screen.contains(r.topLeft), isTrue, reason: '$k $theme');
+          expect(screen.contains(r.bottomRight), isTrue, reason: '$k $theme');
+        }
+      });
+    }
 
     testWidgets(
       'a bad or foreign license shows its message and installs nothing',

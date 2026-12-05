@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/owner_contact.dart';
 import '../../db/app_db.dart' show WrongTenant;
 import '../../security/license.dart';
 import '../../strings.dart';
@@ -51,6 +52,7 @@ class LicenseGate extends StatefulWidget {
     this.pickText = pickLicenseText,
     this.publicKey,
     this.theme = 'signboard',
+    this.contact,
   });
 
   /// Where the license lives (`license.json` in the app's folder).
@@ -75,12 +77,20 @@ class LicenseGate extends StatefulWidget {
   /// Colors of the license screen (it has no saved settings to read).
   final String theme;
 
+  /// The owner's contact lines, shown under the PC number. The ones built
+  /// into the program (`MAQAS_CONTACT`) when null; tests give their own.
+  final List<String>? contact;
+
   @override
   State<LicenseGate> createState() => _LicenseGateState();
 }
 
 class _LicenseGateState extends State<LicenseGate> {
   Widget? _app;
+
+  /// The contact lines to show.
+  late final List<String> _contact =
+      widget.contact ?? contactLines(ownerContact);
 
   /// Why the license screen shows (null while the file is still checked).
   String? _message;
@@ -162,6 +172,7 @@ class _LicenseGateState extends State<LicenseGate> {
       home: LicenseScreen(
         machineId: widget.machineId,
         first: message,
+        contact: _contact,
         pickText: widget.pickText,
         onInstall: _install,
       ),
@@ -178,9 +189,14 @@ class LicenseScreen extends StatefulWidget {
     required this.first,
     required this.pickText,
     required this.onInstall,
+    this.contact = const [],
   });
 
   final String machineId;
+
+  /// The owner's contact lines, shown as plain selectable text under the PC
+  /// number (nothing when empty).
+  final List<String> contact;
 
   /// Why the screen is shown (no license, another PC's, a broken one, or one
   /// of another salon).
@@ -315,6 +331,21 @@ class _LicenseScreenState extends State<LicenseScreen> {
                                 Text(S.copied, style: boldStyle(t.bt, 18)),
                             ],
                           ),
+                          if (widget.contact.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              S.liContact,
+                              key: const ValueKey('li-contact-label'),
+                              style: boldStyle(t.bt, 17),
+                            ),
+                            const SizedBox(height: 2),
+                            for (var i = 0; i < widget.contact.length; i++)
+                              SelectableText(
+                                widget.contact[i],
+                                key: ValueKey('li-contact-$i'),
+                                style: boldStyle(t.bt, 18),
+                              ),
+                          ],
                         ],
                       ),
                     ),

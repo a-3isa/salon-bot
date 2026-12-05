@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salon_desk/backup/backup_service.dart' show appVersion;
 import 'package:salon_desk/core/clock.dart';
 import 'package:salon_desk/core/payout.dart';
 import 'package:salon_desk/data/booking_repo.dart';
@@ -637,4 +638,81 @@ void main() {
       });
     }
   }
+
+  group('the about box at the bottom of the settings', () {
+    // Only fake contact details here: this repo is public.
+    const fake = ['Ahmed 0100 000 0000', 'test@example.com'];
+
+    testWidgets('shows the product name, the version and the contact lines '
+        'as plain selectable text', (tester) async {
+      await _open(
+        tester,
+        overrides: [ownerContactProvider.overrideWithValue(fake)],
+      );
+      final box = _key('about-section');
+      await tester.ensureVisible(box);
+      await tester.pump();
+      expect(box, findsOneWidget);
+      expect(find.text(S.aboutTitle), findsOneWidget);
+      expect(find.text(S.aboutVersion(S.appName, appVersion)), findsOneWidget);
+      expect(find.text(S.aboutContact), findsOneWidget);
+      expect(find.text('Ahmed 0100 000 0000'), findsOneWidget);
+      expect(find.text('test@example.com'), findsOneWidget);
+      expect(
+        find.descendant(of: box, matching: find.byType(SelectableText)),
+        findsNWidgets(2),
+      );
+      // It is the last box of the page.
+      expect(
+        tester.getTopLeft(box).dy,
+        greaterThan(tester.getTopLeft(_key('password-section')).dy),
+      );
+    });
+
+    testWidgets('a default build (no define) shows the name and version but '
+        'no contact label', (tester) async {
+      await _open(tester);
+      await tester.ensureVisible(_key('about-section'));
+      await tester.pump();
+      expect(find.text(S.aboutTitle), findsOneWidget);
+      expect(find.text(S.aboutVersion(S.appName, appVersion)), findsOneWidget);
+      expect(find.text(S.aboutContact), findsNothing);
+      expect(_key('about-contact-label'), findsNothing);
+      expect(
+        find.descendant(
+          of: _key('about-section'),
+          matching: find.byType(SelectableText),
+        ),
+        findsNothing,
+      );
+    });
+
+    for (final theme in SignTheme.names) {
+      testWidgets('four long lines fit at 1440 by 900 in the $theme theme', (
+        tester,
+      ) async {
+        await _open(
+          tester,
+          theme: theme,
+          size: const Size(1440, 900),
+          overrides: [
+            ownerContactProvider.overrideWithValue([
+              for (var i = 0; i < 4; i++) 'ا${'م' * 199}',
+            ]),
+          ],
+        );
+        await tester.ensureVisible(_key('about-section'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text(S.aboutContact), findsOneWidget);
+        const screen = Rect.fromLTWH(0, 0, 1440, 900);
+        final r = tester.getRect(_key('about-section'));
+        expect(screen.contains(r.topLeft), isTrue, reason: theme);
+        expect(r.right <= 1440, isTrue, reason: theme);
+        // The settings boxes above it are still there.
+        expect(_key('salon-section'), findsOneWidget);
+        expect(_key('password-section'), findsOneWidget);
+      });
+    }
+  });
 }

@@ -19,6 +19,7 @@ import '../widgets/sign_button.dart';
 import '../widgets/sign_select.dart';
 import '../widgets/theme_button.dart';
 import '../widgets/toast.dart';
+import 'about_section.dart';
 import 'backup_panel.dart';
 import 'logo_picker.dart';
 import 'password_section.dart';
@@ -345,63 +346,73 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 )
               : SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      final services = ServicesSection(online: _online);
-                      const password = PasswordSection();
-                      const backup = BackupPanel();
-                      if (box.maxWidth >= 1200) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _salon(t),
-                                  const SizedBox(height: 16),
-                                  _hours(t),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(child: services),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  password,
-                                  const SizedBox(height: 16),
-                                  backup,
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                      }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, box) {
+                          final services = ServicesSection(online: _online);
+                          const password = PasswordSection();
+                          const backup = BackupPanel();
+                          if (box.maxWidth >= 1200) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _salon(t),
-                                const SizedBox(height: 16),
-                                _hours(t),
-                                const SizedBox(height: 16),
-                                password,
-                                const SizedBox(height: 16),
-                                backup,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      _salon(t),
+                                      const SizedBox(height: 16),
+                                      _hours(t),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(child: services),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      password,
+                                      const SizedBox(height: 16),
+                                      backup,
+                                    ],
+                                  ),
+                                ),
                               ],
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(child: services),
-                        ],
-                      );
-                    },
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    _salon(t),
+                                    const SizedBox(height: 16),
+                                    _hours(t),
+                                    const SizedBox(height: 16),
+                                    password,
+                                    const SizedBox(height: 16),
+                                    backup,
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(child: services),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      const AboutSection(),
+                    ],
                   ),
                 ),
         ),

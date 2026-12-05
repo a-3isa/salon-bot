@@ -36,12 +36,27 @@ PC. Restore a backup if old test data is needed.
 
 ## Build the app
 
-**Step 0, before any build for a customer:** `dart run tool/check_release.dart`
-must print OK. It fails while the throw-away license key is still in
-`lib/security/public_key.dart` or while `publisher_display_name` in
-`pubspec.yaml` is still the placeholder (the product name "Maqas" and
-its identity `Maqas.Desk` are decided). It only reads the project; no
-private key is ever involved.
+**Step 0, before any build for a customer:**
+`dart run tool/check_release.dart C:\path\build_defines.json` must print
+"Release check passed". It fails while the throw-away license key is still in
+`lib/security/public_key.dart`, while `publisher_display_name` in
+`pubspec.yaml` is still the placeholder (the product name "Maqas" and its
+identity `Maqas.Desk` are decided), or when the defines file has no contact
+line (below). Without the path it still runs but prints a warning that the
+contact was not checked. It only reads the project and that file; no private
+key is ever involved, and the contact is never printed.
+
+**The owner's contact is built into the program.** The repo is public, so the
+phone number and e-mail are NOT in the code. Make a JSON file OUTSIDE the
+repo (for example `C:\path\build_defines.json`) with one entry, the lines
+joined by `\n` (at most 4 lines of at most 200 characters):
+
+    {"MAQAS_CONTACT": "Your name 0100 000 0000\nyou@example.com"}
+
+(Those are placeholders: write your own.) The program shows these lines as
+plain text under the PC number on the license screen (so a customer knows who
+to call for a license), and at the bottom of the settings under "عن مقص".
+A build without the define shows no contact at all.
 
 You need Flutter and Visual Studio with the "Desktop development with C++"
 part, on Windows.
@@ -49,8 +64,8 @@ part, on Windows.
 1. Open a terminal in the `desktop` folder.
 2. `flutter pub get`
 3. `flutter test --reporter compact` and `flutter analyze` must both be clean.
-4. `flutter build windows` makes the program in
-   `build\windows\x64\runner\Release`.
+4. `flutter build windows --dart-define-from-file=C:\path\build_defines.json`
+   makes the program in `build\windows\x64\runner\Release`.
 
 Before a real build, put in your own license key (see "License" below). The key
 that is in the code now is a throw-away one: no license can be made for it.
@@ -67,10 +82,20 @@ that: never copy them into the project.
    must be exactly `CN=Ahmed Eisa`
    (`New-SelfSignedCertificate -Subject "CN=Ahmed Eisa" ...`), or Windows
    refuses the installer.
-2. Run (the part after `--certificate-password` is the password of your
-   certificate, typed by you each time; do not write it into any file):
+2. First build the program with the contact (see "Build the app", step 4):
 
-       dart run msix:create --certificate-path C:\keys\owner.pfx --certificate-password <password> --install-certificate false
+       flutter build windows --dart-define-from-file=C:\path\build_defines.json
+
+   Then run the packager with `--build-windows false`, so it uses that build
+   and does NOT run `flutter build windows` again (a second build without the
+   define would drop the contact). I checked msix 3.18.0 (pub cache): its
+   README lists `--build-windows <true/false>` ("If false, don't run the build
+   command flutter build windows", default true), and its changelog says
+   `--build-windows false`. The part after `--certificate-password` is the
+   password of your certificate, typed by you each time; do not write it into
+   any file:
+
+       dart run msix:create --build-windows false --certificate-path C:\keys\owner.pfx --certificate-password <password> --install-certificate false
 
 3. The installer is `build\windows\x64\runner\Release\salon_desk.msix`.
 4. For a new version, raise `version` and `msix_version` in `pubspec.yaml`

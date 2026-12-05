@@ -1,13 +1,21 @@
 // Release guard: run this FIRST before building a version for a customer.
 //
-//   dart run tool/check_release.dart
+//   dart run tool/check_release.dart [path of the build defines JSON]
+//
+// With the path of the defines file (the one given to
+// `flutter build windows --dart-define-from-file=...`, kept outside the
+// repo) it also fails unless the file holds a non-empty MAQAS_CONTACT with at
+// least one contact line. Without it, a warning says the contact was not
+// checked. The contact itself is never printed.
 //
 // Fails (exit code 1) while the throw-away license key or a placeholder name
 // is still in the project: the public key in lib/security/public_key.dart,
 // and display_name, publisher_display_name and identity_name of msix_config in
 // pubspec.yaml. It reads the project only; it never touches a private key.
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:salon_desk/core/owner_contact.dart';
 import 'package:salon_desk/security/public_key.dart';
 
 /// The public key whose private half was thrown away. No license can ever be
@@ -88,16 +96,59 @@ List<String> checkRelease({
   return problems;
 }
 
+/// What is wrong with the build defines [jsonText] (the text of the file for
+/// `--dart-define-from-file`): it must be a JSON object with a MAQAS_CONTACT
+/// string that holds at least one contact line. Empty when it is good. The
+/// contact text is never put in a message.
+List<String> checkDefines(String jsonText) {
+  Object? json;
+  try {
+    json = jsonDecode(jsonText);
+  } catch (_) {
+    return ['The defines file is not valid JSON.'];
+  }
+  if (json is! Map) {
+    return ['The defines file must be a JSON object with MAQAS_CONTACT.'];
+  }
+  final contact = json['MAQAS_CONTACT'];
+  if (contact is! String) {
+    return ['MAQAS_CONTACT is missing in the defines file (it must be text).'];
+  }
+  if (contactLines(contact).isEmpty) {
+    return ['MAQAS_CONTACT in the defines file has no contact line.'];
+  }
+  return const [];
+}
+
 /// Prints the result; returns the exit code (0 ready, 1 not ready).
+///
+/// [defines] is the defines file given on the command line: its [path] and
+/// its [text] (null when it could not be read). Null when none was given:
+/// the contact is then not checked, and a warning line says so.
 int runCheck({
   required String publicKey,
   required String pubspec,
   required StringSink out,
   required StringSink err,
+  ({String path, String? text})? defines,
 }) {
   final problems = checkRelease(publicKey: publicKey, pubspec: pubspec);
+  if (defines != null) {
+    final text = defines.text;
+    problems.addAll(
+      text == null
+          ? ['The defines file could not be read: ${defines.path}']
+          : checkDefines(text),
+    );
+  }
   if (problems.isEmpty) {
     out.writeln('Release check passed: nothing is a placeholder, ready.');
+    if (defines == null) {
+      out.writeln(
+        'WARNING: the contact was not checked. Give the defines file: '
+        'dart run tool/check_release.dart <defines.json>',
+      );
+    }
     return 0;
   }
   err.writeln('NOT ready for a release:');
@@ -107,7 +158,7 @@ int runCheck({
   return 1;
 }
 
-void main() {
+void main(List<String> args) {
   final pubspec = File('pubspec.yaml');
   if (!pubspec.existsSync()) {
     stderr.writeln(
@@ -116,10 +167,19 @@ void main() {
     exitCode = 2;
     return;
   }
+  ({String path, String? text})? defines;
+  if (args.isNotEmpty) {
+    String? text;
+    try {
+      text = File(args.first).readAsStringSync();
+    } catch (_) {}
+    defines = (path: args.first, text: text);
+  }
   exitCode = runCheck(
     publicKey: licensePublicKeyBase64,
     pubspec: pubspec.readAsStringSync(),
     out: stdout,
     err: stderr,
+    defines: defines,
   );
 }

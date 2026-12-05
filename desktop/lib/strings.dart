@@ -582,6 +582,10 @@ abstract final class S {
   static const seSaved = 'اتحفظ';
   static const seFailed = 'مقدرتش أحفظ الإعدادات. جرب تاني.';
   static const seNeedName = 'اكتب اسم الصالون.';
+  static const aboutTitle = 'عن مقص';
+  static String aboutVersion(String name, String version) =>
+      '$name - الإصدار $version';
+  static const aboutContact = 'للتواصل والدعم:';
   static const seBadHours = 'اكتب الساعة زي 13:00.';
   static String seHoursTooLate(String start) =>
       'وقت القفل بعد بداية يوم الشغل الجديد (الساعة $start). خليه قبلها.';
@@ -629,6 +633,7 @@ abstract final class S {
   static const liTitle = 'تفعيل البرنامج';
   static const liHint = 'ابعت رقم الجهاز ده للدعم وهيبعتلك ملف الترخيص.';
   static const liMachine = 'رقم الجهاز';
+  static const liContact = 'لطلب الترخيص كلّم:';
   static const copy = 'انسخ';
   static const copied = 'اتنسخ';
   static const liPick = 'اختار ملف الترخيص';

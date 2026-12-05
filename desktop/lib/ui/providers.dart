@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../backup/backup_service.dart';
 import '../core/app_paths.dart';
 import '../core/clock.dart';
+import '../core/owner_contact.dart';
 import '../data/booking_repo.dart';
 import '../data/catalog_repo.dart';
 import '../data/cut_repo.dart';
@@ -219,4 +220,10 @@ final backupFilePickerProvider = Provider<Future<String?> Function()>(
 final appExitProvider = Provider<void Function()>(
   (ref) =>
       () => exit(0),
+);
+
+/// The owner's contact lines built into the program (none without the
+/// `MAQAS_CONTACT` define). Tests override it with fake lines.
+final ownerContactProvider = Provider<List<String>>(
+  (ref) => contactLines(ownerContact),
 );
