@@ -104,6 +104,33 @@ Test it on a PC (or the same PC): install, start, make a license (see
 "License"), add some data, uninstall, check that `%USERPROFILE%\Maqas` is
 still there with `salon.db`, install again and see the data.
 
+## Free build (no license from you)
+
+A second setup, `Maqas-Free-Setup.exe`, that starts without any license file:
+
+    powershell -File tool\build_installer.ps1 -Defines C:\Users\user\SalonDeskKeys\build_defines.json -Free
+
+It is the same program built with `--dart-define=MAQAS_FREE=true`. It runs the
+offline edition only (no bot), the license screen never shows, and the salon
+id is `free-<PC number>`. Everything else (setup, admin password, backups,
+recovery code) works the same. A real signed `license.json`, if one is in the
+data folder, still wins over the free mode.
+
+Things to know:
+
+- **The repo is public**, so anyone can build the free mode themselves; the
+  license only protects what you hand out. If you want the license to mean
+  something, the repo must be private.
+- **Moving a free salon to a paid license later:** make its license with the
+  tenant `free-<PC number>` (not `new`), or the old database will not open.
+  The free build does not show the PC number yet; get it from the license
+  screen of a normal build on that PC (install the normal setup over it with
+  no license file there, and the screen shows the number).
+- Keep the two setups apart by name; they install over each other (same
+  product id), so the last one installed decides the mode.
+- Test it without touching real data: run the exe with `USERPROFILE` set to a
+  throw-away folder.
+
 ## Alternative: MSIX package (not used now)
 
 The MSIX route needs a signing certificate that every customer PC must trust,
