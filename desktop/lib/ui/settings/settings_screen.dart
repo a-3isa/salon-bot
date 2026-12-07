@@ -53,6 +53,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Uint8List? _logo;
   String _theme = 'signboard';
   String _printer = '';
+  bool _printNumber = true;
   bool _online = false;
   int _dayStart = 360;
   List<String> _printers = const [];
@@ -120,6 +121,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _logo = s.logo;
         _theme = s.theme;
         _printer = s.printer;
+        _printNumber = s.printReceiptNumber;
         _online = s.edition == 'online';
         _dayStart = s.dayStartMinute;
         _printers = printers;
@@ -199,6 +201,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final phone = _phone.text.trim();
     final logo = _logo;
     final printer = _printer;
+    final printNumber = _printNumber;
     setState(() {
       _busy = true;
       _error = null;
@@ -228,6 +231,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ..phone = phone
         ..logo = logo
         ..printer = printer
+        ..printReceiptNumber = printNumber
         ..capacity = capacity
         ..openMinute = hours.open
         ..closeMinute = hours.close
@@ -513,6 +517,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               padding: const EdgeInsets.only(top: 4),
               child: Text(S.noPrinters, style: TextStyle(color: t.ink)),
             ),
+          const SizedBox(height: 10),
+          SignSelect<bool>(
+            key: const ValueKey('set-receipt-number'),
+            label: S.seReceiptNumber,
+            value: _printNumber,
+            items: [(true, S.seReceiptNumberOn), (false, S.seReceiptNumberOff)],
+            onChanged: (v) => setState(() => _printNumber = v),
+          ),
           const SizedBox(height: 10),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,

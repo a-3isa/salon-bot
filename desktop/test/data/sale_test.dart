@@ -471,6 +471,19 @@ void main() {
     expect((await db.select(db.stockMoves).getSingle()).date, '2026-05-10');
   });
 
+  test('the salon can choose not to print the receipt number; it is still '
+      'saved', () async {
+    final s = SalonSettings(tenantId: 'x', name: 'Salon', phone: '0100')
+      ..printReceiptNumber = false;
+    await SettingsRepo(db).save(s);
+    expect((await SettingsRepo(db).load()).printReceiptNumber, isFalse);
+    final paid = await pay([service(cutService, 12000)]);
+    final data = await repo.receipt(paid.receiptId);
+    expect(data.showNumber, isFalse);
+    expect(data.number, paid.receiptNumber);
+    expect(data.number, isNotEmpty);
+  });
+
   test('the day start from settings is used', () async {
     await writeSetting(db, 'dayStartMinute', '120');
     clock.now = DateTime(2026, 5, 11, 1, 30);
@@ -511,6 +524,8 @@ void main() {
     expect(data.owed, 0);
     expect(data.replaces, isNull);
     expect(data.at, DateTime(2026, 5, 10, 14));
+    // Printed by default.
+    expect(data.showNumber, isTrue);
 
     expect(await repo.markPrinted(paid.receiptId), isTrue);
     final after = await db.select(db.receipts).getSingle();

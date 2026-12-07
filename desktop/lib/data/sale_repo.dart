@@ -321,6 +321,7 @@ class SaleRepo {
       given: given,
       change: given > sale.total ? given - sale.total : 0,
       owed: sale.total > paid ? sale.total - paid : 0,
+      showNumber: settings.printReceiptNumber,
     );
   }
 

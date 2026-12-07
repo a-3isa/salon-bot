@@ -579,6 +579,9 @@ abstract final class S {
   static String seWindowsCount(int n) => 'عدد المواعيد: $n';
   static const seDays = 'كام يوم قدام ينفع يتحجز';
   static const seCash = 'الكاش أول اليوم (بالجنيه)';
+  static const seReceiptNumber = 'رقم الإيصال على الورقة';
+  static const seReceiptNumberOn = 'يتطبع';
+  static const seReceiptNumberOff = 'ميتطبعش';
   static const sePickPrinter = 'اختار طابعة';
   static const seSaved = 'اتحفظ';
   static const seFailed = 'مقدرتش أحفظ الإعدادات. جرب تاني.';

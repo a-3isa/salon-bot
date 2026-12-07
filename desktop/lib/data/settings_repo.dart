@@ -25,6 +25,7 @@ class SalonSettings {
     this.daysAhead = 7,
     this.dayStartMinute = 360,
     this.openingCash = 50000,
+    this.printReceiptNumber = true,
   });
 
   String tenantId, name, phone, theme, edition, printer, backupFolder;
@@ -36,6 +37,10 @@ class SalonSettings {
       daysAhead,
       dayStartMinute,
       openingCash;
+
+  /// Whether the receipt number (and the number it replaces) is printed.
+  /// The number is always saved; this only hides it on paper.
+  bool printReceiptNumber;
 }
 
 class SettingsRepo {
@@ -66,6 +71,7 @@ class SettingsRepo {
       'daysAhead': '${s.daysAhead}',
       'dayStartMinute': '${s.dayStartMinute}',
       'openingCash': '${s.openingCash}',
+      'printReceiptNumber': s.printReceiptNumber ? '1' : '0',
     };
     for (final e in values.entries) {
       await writeSetting(_db, e.key, e.value);
@@ -92,6 +98,7 @@ class SettingsRepo {
       daysAhead: num('daysAhead', 7),
       dayStartMinute: num('dayStartMinute', 360),
       openingCash: num('openingCash', 50000),
+      printReceiptNumber: m['printReceiptNumber'] != '0',
     );
   }
 }

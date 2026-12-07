@@ -29,6 +29,7 @@ class ReceiptData {
     required this.given,
     this.change = 0,
     this.owed = 0,
+    this.showNumber = true,
   });
 
   final String salonName;
@@ -48,4 +49,7 @@ class ReceiptData {
   final int given;
   final int change;
   final int owed;
+
+  /// False when the salon chose not to print the receipt number.
+  final bool showNumber;
 }

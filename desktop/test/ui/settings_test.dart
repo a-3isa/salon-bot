@@ -18,6 +18,7 @@ import 'package:salon_desk/strings.dart';
 import 'package:salon_desk/ui/format.dart';
 import 'package:salon_desk/ui/providers.dart';
 import 'package:salon_desk/ui/theme.dart';
+import 'package:salon_desk/ui/widgets/sign_select.dart';
 
 import 'helpers.dart';
 
@@ -148,6 +149,14 @@ void main() {
     await _tap(tester, _key('set-printer'));
     await _tap(tester, find.text('P1').last);
 
+    // The receipt number: printed by default, turned off here.
+    expect(
+      tester.widget<SignSelect<bool>>(_key('set-receipt-number')).value,
+      isTrue,
+    );
+    await _tap(tester, _key('set-receipt-number'));
+    await _tap(tester, find.text(S.seReceiptNumberOff).last);
+
     // Price of a service.
     final first = (await _services(tester, h)).first;
     await _tap(tester, _key('sv-edit-${first.id}'));
@@ -169,6 +178,7 @@ void main() {
     expect(s.daysAhead, 10);
     expect(s.openingCash, 70000);
     expect(s.printer, 'P1');
+    expect(s.printReceiptNumber, isFalse);
     expect(s.logo, _png);
     // Untouched on purpose.
     expect(s.dayStartMinute, 360);

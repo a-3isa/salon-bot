@@ -81,6 +81,40 @@ void main() {
     expect(find.text(S.rcReplaces), findsNothing);
   });
 
+  testWidgets('with the number turned off, no number and no replaces row',
+      (tester) async {
+    final s = sample(replaces: '0011');
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.rtl,
+        child: Center(
+          child: ReceiptWidget(
+            ReceiptData(
+              salonName: s.salonName,
+              phone: s.phone,
+              number: s.number,
+              replaces: s.replaces,
+              at: s.at,
+              customer: s.customer,
+              lines: s.lines,
+              total: s.total,
+              methodLabel: s.methodLabel,
+              given: s.given,
+              showNumber: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text(S.rcNumber), findsNothing);
+    expect(find.text('0012'), findsNothing);
+    expect(find.text(S.rcReplaces), findsNothing);
+    expect(find.text('0011'), findsNothing);
+    // The rest is still there.
+    expect(find.text(S.rcDate), findsOneWidget);
+    expect(find.text(S.rcCustomer), findsOneWidget);
+  });
+
   testWidgets('a line with a barber shows him in brackets, a product shows none',
       (tester) async {
     await tester.pumpWidget(

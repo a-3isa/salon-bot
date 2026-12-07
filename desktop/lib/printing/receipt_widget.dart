@@ -71,8 +71,9 @@ class ReceiptWidget extends StatelessWidget {
                 textDirection: TextDirection.ltr,
               ),
               const _Dashes(),
-              _row(S.rcNumber, d.number),
-              if (d.replaces != null) _row(S.rcReplaces, d.replaces!),
+              if (d.showNumber) _row(S.rcNumber, d.number),
+              if (d.showNumber && d.replaces != null)
+                _row(S.rcReplaces, d.replaces!),
               _row(S.rcDate, _dateTime(d.at)),
               _row(S.rcCustomer, d.customer),
               if (d.bookingRef != null)
